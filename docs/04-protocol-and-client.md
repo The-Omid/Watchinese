@@ -2,7 +2,7 @@
 
 > **Target note:** the Arrow **AR415PRO** does not use this FitPro protocol.
 > It uses NJY/RuiYu on `000001ff-...`; see `06-njy-protocol.md` and
-> `step4_njy.py`. This page is the reference for other FitPro-family watches
+> `scripts/step4_njy.py`. This page is the reference for other FitPro-family watches
 > and for the `0xCD` codec in `arrowwatch/fitpro.py`.
 
 Everything here is implemented in `arrowwatch/fitpro.py` (codec) and
@@ -154,19 +154,19 @@ compare.
 
 ```powershell
 # Scan, init, 30 s of heart rate
-python step4_client.py --name arrow
+python scripts/step4_client.py --name arrow
 
 # Known address, no init (does the watch answer anyway?)
-python step4_client.py --address AA:BB:CC:DD:EE:FF --no-init --hr-seconds 15
+python scripts/step4_client.py --address AA:BB:CC:DD:EE:FF --no-init --hr-seconds 15
 
 # Explicit characteristics if auto-detection fails
-python step4_client.py --address AA:BB:CC:DD:EE:FF `
+python scripts/step4_client.py --address AA:BB:CC:DD:EE:FF `
   --service-uuid 6e400001-b5a3-f393-e0a9-e50e24dcca9d `
   --tx-uuid 6e400002-b5a3-f393-e0a9-e50e24dcca9d `
   --rx-uuid 6e400003-b5a3-f393-e0a9-e50e24dcca9d
 
 # Heart rate + a test notification
-python step4_client.py --address AA:BB:CC:DD:EE:FF --hr-seconds 5 `
+python scripts/step4_client.py --address AA:BB:CC:DD:EE:FF --hr-seconds 5 `
   --notify "hello from Python" --notify-title Test --notify-sender ArrowWatch
 ```
 

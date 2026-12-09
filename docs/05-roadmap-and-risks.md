@@ -21,7 +21,7 @@ A reboot fixes stages 1-3. Nothing fixes a bad bootloader except SWD/UART pads.
 
 ## Stage 1-3 - normal protocol (safe)
 
-Already implemented in `step4_client.py`:
+Already implemented in `scripts/step4_client.py`:
 
 - Init sequence, time sync, language.
 - On-demand heart rate + ACK.

@@ -1,99 +1,222 @@
-# Watchinese - Arrow AR415PRO BLE research toolkit
+# Watchinese
 
-Reverse-engineering workspace for the "Arrow" AR415PRO smartwatch. Everything
-here uses BLE and static app analysis. **No ADB, no root.**
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+[![Target](https://img.shields.io/badge/BLE-Arrow%20AR415PRO-informational)](#verified-target)
 
-## Actual target (verified on hardware)
+An open-source BLE research toolkit for the **Arrow AR415PRO** smartwatch.
+It documents how the watch was reverse-engineered, provides a reusable Python
+implementation of its **NJY / RuiYu** protocol, and ships CLI tools for
+connecting, reading device data, sending notifications, and logging every
+packet.
+
+Research is done with BLE and static APK analysis only. **No ADB. No root.**
+
+> Not affiliated with Arrow, MActive, or any vendor. Use at your own risk.
+> Firmware flashing is not implemented.
+
+## Verified target
 
 | Item | Value |
 |---|---|
-| Watch | Arrow **AR415PRO** (`24:06:11:50:01:A7`) |
+| Watch | Arrow **AR415PRO** |
 | Firmware | `NJ-F3W-2.0.2`, product `F3W`, UI `U5B_1.5` |
-| Companion app | **MActive Pro 1.4.0** (not FitPro) |
+| Companion app | **MActive Pro 1.4.0** |
 | Protocol | **NJY / RuiYu**, frames start `0xBC` |
-| Service | `000001ff-3c17-d293-8e48-14fe2e4da212`, write `ff02`, notify `ff03` |
+| Service | `000001ff-3c17-d293-8e48-14fe2e4da212` |
+| Write / notify | `0000ff02-...` / `0000ff03-...` |
 | Advertisement | manufacturer `0xBCBC`, service data `000001ff = 02 46 33 57 00` |
 
-The FitPro `0xCD` protocol and `6e400001` service do **not** exist on this unit.
-Details and raw captures: `docs/06-njy-protocol.md`.
+The FitPro `0xCD` protocol is implemented as a reference for other watches
+(`arrowwatch/fitpro.py`), but the AR415PRO does **not** use it.
 
-| Step | Deliverable | File |
-|---|---|---|
-| 1. Identify | Scan, dump GATT, fingerprint | `step1_identify.py` |
-| 2. Sniff | nRF Connect / Android HCI snoop guide | `docs/02-sniffing-nrf-connect.md` |
-| 3. Reverse the app | jadx workflow, search patterns | `docs/03-app-reverse-engineering.md` |
-| 4a. NJY client | Device info, battery, history, notifications | `step4_njy.py` |
-| 4b. FitPro client | Reference implementation for other watches | `step4_client.py` |
-| 5. Advanced | Roadmap and brick-risk gates | `docs/05-roadmap-and-risks.md` |
+## What works
+
+- Auto-connect, MTU negotiation, GATT discovery, and full packet logging.
+- MActive Pro handshake: time sync, firmware/product/device-function reads,
+  Android phone-type, sleep read.
+- Device info, battery, firmware and UI versions.
+- "Connected" notification and the watch's find-my-watch alert.
+- NJY codec: frame build/parse, checksums, chunk reassembly, command map.
+- Read-only history queries for HR, SpO2, and blood pressure.
+- `cmd 29` measurement trigger and decoding of the resulting `cmd 120` stream.
+- Interactive console while connected (`i`, `b`, `t`, `n`, `f`, `s`, `q`).
+
+## Not yet
+
+- Sleep/sport payload decoding (`cmd 79`, `75`, `81`).
+- Starting real-time HR/SpO2/BP from the phone (the app has no such command).
+- Microphone/audio; the JieLi service suggests a separate audio path.
+- OTA/firmware. Commands `200/201/202` exist but are not reversed. Do not send
+  them.
+
+## Requirements
+
+- Python 3.10+
+- A BLE adapter supported by [bleak](https://github.com/hbldh/bleak)
+  (Windows WinRT, macOS, Linux BlueZ)
+- Node.js only to use the `npm run ...` shortcuts. The Python scripts work
+  without Node.
+
+Close MActive Pro on the phone and unpair/forget the watch in the PC's
+Bluetooth settings before connecting. A BLE device normally accepts one central
+at a time.
 
 ## Install
 
 ```powershell
+git clone https://github.com/The-Omid/Watchinese.git
+cd Watchinese
 python -m pip install -r requirements.txt
 ```
-
-Python 3.10+. On Windows the BLE stack is WinRT. Close MActive Pro on the phone
-and unpair/forget the watch in Windows Bluetooth settings before connecting.
 
 ## Quick start
 
 ```powershell
-# Identify. Saves captures/gatt_*.json and .md
-python step1_identify.py --name AR415
+# Auto-connect, handshake, notification, find-watch alert, full packet log
+npm run connect
+npm run connect:quick        # 20 s hold
 
-# Connection test only: scan, connect, handshake, hold, and log every step
-python connect_test.py --seconds 120
-# log: captures/connect_*.log
+# Equivalent without npm
+python scripts/connect_test.py --seconds 120
 
-# Talk to the watch (time sync, device info, battery, history, notification)
-python step4_njy.py --address 24:06:11:50:01:A7 --listen 10
-python step4_njy.py --address 24:06:11:50:01:A7 `
-  --notify "hello from Python" --notify-title Test --msg-id 1
+# Interactive session: press ? for keys
+npm run connect:interactive
 
-# Listen for real-time HR/SpO2/BP pushes while you start a measurement on the watch
-python step4_njy.py --address 24:06:11:50:01:A7 --no-set-time --listen 30
+# Identify and dump GATT
+npm run identify:arrow
+# or: python scripts/step1_identify.py --name AR415
 
-# Trigger a measurement from Python and decode the cmd-120 stream (wear the watch)
-python step4_njy.py --address 24:06:11:50:01:A7 --no-set-time --ecg-seconds 30
+# NJY device info / history / measurement
+npm run njy                  # scan, info, battery, history
+npm run njy:ecg              # trigger cmd 29 and decode cmd 120
+python scripts/step4_njy.py --address 24:06:11:50:01:A7 --listen 10
 
-# Reference FitPro client (other watches)
-python step4_client.py --address AA:BB:CC:DD:EE:FF --hr-seconds 30
+# Decode a capture
+npm run decode:example
+# or: python tools/decode_hex.py "BC 3E 03 0C 4E4A2D4633572D322E302E32 B2"
 
-# Decode a hex dump from nRF Connect or Wireshark
-python tools/decode_hex.py "BC 3E 03 0C 4E4A2D4633572D322E302E32 B2"
+# Tests
+npm run test
 ```
 
-Every session writes `captures/njy_*.jsonl` or `captures/session_*.jsonl` with
-timestamp, raw hex and decoded fields.
+The npm shortcuts use fixed defaults. Some Windows shells swallow `--` and
+custom flags, so pass flags through the direct `python scripts/...` form.
+
+Artifacts:
+
+```
+captures/connect_*.log           timestamped connection pipeline + TX/RX packets
+captures/connect_*.summary.json  result, reply list, device info, battery
+captures/njy_*.jsonl             per-frame JSONL from step4_njy
+captures/gatt_*.json/.md         GATT dumps from step1_identify
+```
+
+## Scripts
+
+| npm | Direct | Purpose |
+|---|---|---|
+| `npm run connect` | `python scripts/connect_test.py` | Auto-connect + handshake + signs + log |
+| `npm run connect:hold` | `... --seconds 300` | Hold the link for 5 minutes |
+| `npm run connect:interactive` | `... --interactive` | Single-key command session |
+| `npm run identify` | `python scripts/step1_identify.py` | Scan, GATT dump, chip fingerprint |
+| `npm run identify:arrow` | `... --name AR415` | Same, filtered to the Arrow |
+| `npm run njy` | `python scripts/step4_njy.py` | NJY device/history/notification client |
+| `npm run njy:ecg` | `... --no-set-time --ecg-seconds 30` | Trigger and decode a measurement |
+| `npm run fitpro` | `python scripts/step4_client.py` | FitPro reference client |
+| `npm run decode` | `python tools/decode_hex.py` | Decode `0xCD` / `0xBC` frames |
+| `npm run decode:example` | `... "<sample frame>"` | Decode a known NJY frame |
+| `npm run test` | `python -m unittest discover -s tests -v` | Unit tests |
+
+`connect_test.py` options include `--address`, `--name`, `--seconds`,
+`--handshake/--no-handshake`, `--notify-connected/--no-notify-connected`,
+`--find/--no-find`, `--find-seconds`, `--interactive/--no-interactive`,
+`--msg-id`, `--message`, `--json`, `--log`, and `--summary`.
+
+## Project structure
+
+```
+Watchinese/
+├── arrowwatch/            reusable Python package
+│   ├── njy.py             NJY/RuiYu codec + client (AR415PRO)
+│   ├── fitpro.py          FitPro 0xCD codec (reference)
+│   ├── client.py          FitPro BLE client
+│   ├── scanner.py         scan + GATT dump
+│   └── chipdetect.py      OpenWearOTA/NJY fingerprints
+├── scripts/               CLI entry points
+│   ├── connect_test.py
+│   ├── step1_identify.py
+│   ├── step4_njy.py
+│   └── step4_client.py
+├── tools/
+│   ├── decode_hex.py      FitPro/NJY frame decoder
+│   ├── probe_gatt.py      read-only GATT inspection
+│   └── raw_exchange.py    one-shot hex write + notify capture
+├── docs/                  protocol notes and step-by-step guides
+├── tests/                 codec and decoder tests
+├── captures/              logs and dumps (only README is tracked)
+├── package.json           npm script shortcuts
+├── requirements.txt
+├── LICENSE
+└── CHANGELOG.md
+```
+
+`apk/`, `jadx_*/`, and `tools/jadx/` are local analysis artifacts (vendor APKs,
+decompiled output, the jadx CLI) and are gitignored. Re-download jadx from its
+releases page if you need to decompile again.
+
+## Protocol in one screen
+
+NJY frames use a 5-byte header and a one-byte checksum:
+
+```
+0xBC | command | control | payload_len | payload... | sum(payload) & 0xFF
+```
+
+Confirmed examples:
+
+```
+BC 3E 01 01 00 00 -> BC 3E 03 0C "NJ-F3W-2.0.2" B2   firmware
+BC 48 01 01 00 00 -> BC 48 03 05 46 EC 0E 00 00 38   battery
+BC 1D 02 02 01 01 02 -> BC 78 03 02 00 40 40         measurement / ECG
+```
+
+`control`: `1` read, `2` write, `3` sync/response. Full command map and
+decoding notes: [`docs/06-njy-protocol.md`](docs/06-njy-protocol.md).
+
+## Documentation
+
+- [Hardware findings](docs/00-findings.md)
+- [Step 1 - identification](docs/01-identification.md)
+- [Step 2 - sniffing without root](docs/02-sniffing-nrf-connect.md)
+- [Step 3 - APK reverse-engineering](docs/03-app-reverse-engineering.md)
+- [Step 4 - FitPro protocol reference](docs/04-protocol-and-client.md)
+- [Step 5 - roadmap and brick-risk gates](docs/05-roadmap-and-risks.md)
+- [NJY protocol (AR415PRO)](docs/06-njy-protocol.md)
 
 ## Safety
 
-`step1_identify.py`, `step4_njy.py`, `step4_client.py` and the tools only use
-normal app commands. They never write firmware. Commands `121`, `200`, `201`
-and `202` are treated as unknown/dangerous (OTA path); do not send them.
-Firmware flashing is **not implemented** and is gated by
-`docs/05-roadmap-and-risks.md`.
+The scripts only use normal app commands. They never write firmware.
+Commands `200`, `201`, and `202` are the OTA path and are intentionally not
+implemented. Do not send them until the format is fully reversed and a
+recovery path exists. Firmware risk is documented in
+[`docs/05-roadmap-and-risks.md`](docs/05-roadmap-and-risks.md).
 
-## Sources
+## Contributing
 
-- Gadgetbridge `FitProConstants.java` / `FitProDeviceSupport.java` (master,
-  fetched 2026-12-09) - `arrowwatch/fitpro.py`.
-- OpenWearOTA 0.0.1a2 (PyPI) - chipset table in `arrowwatch/chipdetect.py`.
-- MActive Pro 1.4.0 APK from <https://arrowwatch.ir/software-download/> -
-  decompiled with jadx 1.5.7; NJY protocol in `arrowwatch/njy.py`.
-- `davidbuzz/RyzeWaveWatch` - architectural example (different watch, Kotlin).
-- `vanous/MFitX` - cited by Gadgetbridge's FitPro comments.
+Issues and pull requests are welcome. Useful contributions:
 
-The repo names `gadgetbridge-tools` and `RyzeWaveWatch` (unqualified) in the
-brief do not resolve. See `docs/00-findings.md`.
+- Captures of sleep/sport/notification traffic from MActive Pro.
+- Confirmation of the `cmd 121` device-function fields.
+- A verified real-time HR/SpO2/BP start command.
+- Corrections to the protocol notes, with raw frames or decompiled evidence.
 
-## Layout
+Please do not submit vendor APKs, personal notification text, or anything that
+cannot be shared legally. Protocol claims should cite a capture or a class and
+method from the decompiled app.
 
-```
-arrowwatch/   protocol codecs (fitpro, njy), chip detection, scanner, clients
-tools/        hex decoder, read-only GATT probe, raw hex write/replay
-docs/         step-by-step guides and findings
-captures/     GATT dumps, session logs, nRF/Wireshark exports
-apk/          vendor APKs (gitignored)
-jadx_*/       decompiled output (gitignored)
-```
+## License
+
+MIT - see [LICENSE](LICENSE). Copyright (c) 2026 **The-Omid**.
+
+Repository: <https://github.com/The-Omid/Watchinese>

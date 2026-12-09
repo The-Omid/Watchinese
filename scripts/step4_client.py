@@ -5,11 +5,11 @@ rate, decode notifications, and optionally push a notification.
 This script never writes firmware.
 
 Usage:
-    python step4_client.py                        # scan + pick
-    python step4_client.py --name arrow
-    python step4_client.py --address AA:BB:CC:DD:EE:FF --hr-seconds 45
-    python step4_client.py --address ... --no-init --no-ack
-    python step4_client.py --address ... --notify "Hello from Python" --notify-title Test
+    python scripts/step4_client.py                        # scan + pick
+    python scripts/step4_client.py --name arrow
+    python scripts/step4_client.py --address AA:BB:CC:DD:EE:FF --hr-seconds 45
+    python scripts/step4_client.py --address ... --no-init --no-ack
+    python scripts/step4_client.py --address ... --notify "Hello from Python" --notify-title Test
 """
 
 from __future__ import annotations
@@ -20,6 +20,8 @@ import json
 import sys
 from datetime import datetime
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from arrowwatch import chipdetect, fitpro, scanner
 from arrowwatch.client import WARN, FitProClient

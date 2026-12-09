@@ -157,6 +157,30 @@ frame   = BC 0B 02 <payloadLen> <payload> <sum(payload)>
 succeeds; whether the watch displays it depends on its notification setting and
 on MActive Pro not holding the link.
 
+### Visible connection proof (`scripts/connect_test.py`)
+
+The watch's own "connected" icon may be driven by classic Bluetooth, not the
+BLE link, so the connection test adds two signs after the handshake:
+
+- a notification titled **Connected** with the body `Watchinese link is up`
+- a find-watch alert (`BC 00 02 02 01 01 02`, held for 2 s, then off)
+
+On the AR415PRO the find-watch alert is the confirmed visible sign: the watch
+shows/plays its find-my-watch alert after connecting. A vibration-only test did
+not produce a noticeable vibration, so the script uses the find-watch command.
+
+The script logs every `TX[n]` and `RX[n]` frame, the parsed command, and which
+replies arrived (`firmware`, `product`, `device_fun`, `sleep`). If the log shows
+`RX=0`, the BLE link is up but the watch is not answering; if it shows
+`REPLY ... TIMEOUT`, that command is not supported on this firmware.
+
+While connected, single keys control it (TTY only):
+`?` help, `i` device info, `b` battery, `t` set time, `n` notification,
+`f` find-watch, `s` status, `q` quit.
+
+Artifacts: `captures/connect_*.log` and `captures/connect_*.summary.json`.
+Run it via `npm run connect` or `python scripts/connect_test.py`.
+
 ## 8. Real-time sensors
 
 The app never *starts* a measurement for NJY. It only reads history (95/96/107)
@@ -169,7 +193,7 @@ and handles pushed real-time frames:
 | 94 | `[spo2]` | blood oxygen |
 
 These arrive on ff03 while the watch is measuring (start it from the watch
-face). `step4_njy.py --listen 30` logs them. History buffers stay zero until
+face). `scripts/step4_njy.py --listen 30` logs them. History buffers stay zero until
 the watch has recorded something.
 
 ### Triggering a measurement from Python
@@ -196,7 +220,7 @@ Observed frames: `BC 78 03 02 00 40 40` (sample 0x40) and
 Wear the watch for a real run:
 
 ```powershell
-python step4_njy.py --address ... --ecg-seconds 30
+python scripts/step4_njy.py --address ... --ecg-seconds 30
 ```
 
 Status codes come from `ReceiveDataImpl` case 120.

@@ -6,10 +6,10 @@ Confirmed service: 000001ff-3c17-d293-8e48-14fe2e4da212
 
 This script only uses normal read/write commands. It never writes firmware.
 
-    python step4_njy.py --name AR415
-    python step4_njy.py --address 24:06:11:50:01:A7
-    python step4_njy.py --address ... --listen 30
-    python step4_njy.py --address ... --notify "hello" --notify-title Test --msg-id 1
+    python scripts/step4_njy.py --name AR415
+    python scripts/step4_njy.py --address 24:06:11:50:01:A7
+    python scripts/step4_njy.py --address ... --listen 30
+    python scripts/step4_njy.py --address ... --notify "hello" --notify-title Test --msg-id 1
 """
 
 from __future__ import annotations
@@ -20,6 +20,8 @@ import json
 import sys
 from datetime import datetime
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from arrowwatch import njy, scanner
 

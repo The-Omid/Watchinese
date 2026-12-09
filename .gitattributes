@@ -1,0 +1,15 @@
+# Normalize line endings so the repo stays consistent across platforms.
+* text=auto eol=lf
+
+*.py     text eol=lf
+*.md     text eol=lf
+*.json   text eol=lf
+*.txt    text eol=lf
+*.bat    text eol=crlf
+*.cmd    text eol=crlf
+
+# Binary artifacts that should never be diffed.
+*.apk    binary
+*.jar    binary
+*.pcap   binary
+*.pcapng binary

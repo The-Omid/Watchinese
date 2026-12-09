@@ -17,13 +17,13 @@ table, and fingerprint the chipset family before any write operation.
 
 ```powershell
 python -m pip install -r requirements.txt
-python step1_identify.py --name arrow
+python scripts/step1_identify.py --name arrow
 ```
 
 Or non-interactive:
 
 ```powershell
-python step1_identify.py --address AA:BB:CC:DD:EE:FF
+python scripts/step1_identify.py --address AA:BB:CC:DD:EE:FF
 ```
 
 What it does:
@@ -61,7 +61,7 @@ Decision table:
 | `6e400001` + `00010203-...1912` | Telink in OTA mode. | OpenWearOTA can flash **after** Step 5 gate. |
 | `5833ff02/03/04` present | SHB OTA mode. | `SHB_OTA`; OpenWearOTA has a driver. |
 | `0000fed5/fed7/fed8` present | SLB upgrade mode. | `SLB_UPGRADE`; OpenWearOTA has a driver. |
-| `000001ff-3c17-...` + advertised id `0xBCBC` | **NJY / RuiYu** (MActive Pro). This is the AR415PRO. | Use `step4_njy.py`. Not a FitPro or OpenWearOTA family. |
+| `000001ff-3c17-...` + advertised id `0xBCBC` | **NJY / RuiYu** (MActive Pro). This is the AR415PRO. | Use `scripts/step4_njy.py`. Not a FitPro or OpenWearOTA family. |
 | `0000ae00` present | JieLi RCSP fingerprint. | If `000001ff` is also present, the advertisement decides; NJY wins on AR415PRO. |
 | `00010203-...` **not** present | Watch is in app mode. | Do not expect OTA yet. |
 | No `6e400001` and no family UUID | Different stack (possibly SiFli or a proprietary service). | Inspect the GATT dump; Step 3. Do not flash. |
