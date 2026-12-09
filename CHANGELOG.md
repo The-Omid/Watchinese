@@ -13,6 +13,27 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Real-time HR/SpO2/BP capture once the watch-side measurement trigger is mapped.
 - OTA (`cmd 200/201/202`) format analysis, read-only first.
 
+## [0.3.0] - 2026-12-10
+
+### Added
+- Repository skill `skills/watchinese/SKILL.md`: rules for fix, update,
+  refactor, and feature requests, including the no-OTA gate, the verification
+  matrix, and the per-run skill/maintenance-log contract.
+- `AGENTS.md` as the agent entry point, pointing at the skill and the run
+  contract.
+- `tools/check_repo.py` and `npm run check`: compile, tests, required files, doc
+  index, version sync, tracked-artifact, gitignore, and skill-contract gates.
+- `docs/07-maintenance-log.md`: append-only log, one entry per successful run.
+- `docs/08-developing.md`: human-readable development guide.
+
+### Changed
+- `package.json` version bumped to `0.3.0` with a `check` script.
+- `README.md` documents the development rules, the skill, and the new docs.
+- Skill lives at `skills/watchinese/` (no `.kilo/` directory), so every agent
+  reaches it through `AGENTS.md`.
+- The run contract now requires a skill update on every successful attempt or
+  important fact.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

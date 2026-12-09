@@ -19,6 +19,7 @@ npm-debug.log*
 package-lock.json
 
 # Local analysis artifacts (large, not redistributable)
+.kilo/
 apk/
 jadx_*/
 tools/jadx/

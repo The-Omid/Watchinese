@@ -127,6 +127,7 @@ captures/gatt_*.json/.md         GATT dumps from step1_identify
 | `npm run decode` | `python tools/decode_hex.py` | Decode `0xCD` / `0xBC` frames |
 | `npm run decode:example` | `... "<sample frame>"` | Decode a known NJY frame |
 | `npm run test` | `python -m unittest discover -s tests -v` | Unit tests |
+| `npm run check` | `python tools/check_repo.py` | All repo gates (compile, tests, docs, version, git, skill) |
 
 `connect_test.py` options include `--address`, `--name`, `--seconds`,
 `--handshake/--no-handshake`, `--notify-connected/--no-notify-connected`,
@@ -151,10 +152,13 @@ Watchinese/
 ├── tools/
 │   ├── decode_hex.py      FitPro/NJY frame decoder
 │   ├── probe_gatt.py      read-only GATT inspection
-│   └── raw_exchange.py    one-shot hex write + notify capture
-├── docs/                  protocol notes and step-by-step guides
+│   ├── raw_exchange.py    one-shot hex write + notify capture
+│   └── check_repo.py      repo gates (npm run check)
+├── skills/watchinese/     repo skill (rules for every agent run)
+├── docs/                  protocol notes, guides, maintenance log
 ├── tests/                 codec and decoder tests
 ├── captures/              logs and dumps (only README is tracked)
+├── AGENTS.md              agent entry point -> skill + run contract
 ├── package.json           npm script shortcuts
 ├── requirements.txt
 ├── LICENSE
@@ -193,6 +197,24 @@ decoding notes: [`docs/06-njy-protocol.md`](docs/06-njy-protocol.md).
 - [Step 4 - FitPro protocol reference](docs/04-protocol-and-client.md)
 - [Step 5 - roadmap and brick-risk gates](docs/05-roadmap-and-risks.md)
 - [NJY protocol (AR415PRO)](docs/06-njy-protocol.md)
+- [Maintenance log](docs/07-maintenance-log.md)
+- [Developing on Watchinese](docs/08-developing.md)
+
+## Development rules (repo skill)
+
+This repo ships its own agent skill at
+[`skills/watchinese/SKILL.md`](skills/watchinese/SKILL.md), referenced from
+[`AGENTS.md`](AGENTS.md). It loads for any fix, update, refactor, or feature
+request and enforces the same rules a human maintainer follows:
+
+- evidence-backed protocol claims only (capture, decompiled class, or live run)
+- the absolute no-OTA gate (`cmd 200/201/202` are never sent)
+- a verification matrix and a single gate: `npm run check`
+- docs, `CHANGELOG.md`, one [maintenance-log](docs/07-maintenance-log.md) entry,
+  and a skill update per successful run, in the same commit
+
+Short human version: [Developing on Watchinese](docs/08-developing.md).
+Run the gate with `npm run check`.
 
 ## Safety
 
