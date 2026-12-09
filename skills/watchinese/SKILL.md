@@ -77,7 +77,7 @@ docs disagree, one of them is a bug: fix it and cite the evidence.
 | `arrowwatch/client.py` | FitPro BLE client | FitPro transport only |
 | `arrowwatch/scanner.py` | scan + GATT dump | discovery/reporting |
 | `arrowwatch/chipdetect.py` | fingerprints | new family/UUID evidence |
-| `scripts/connect_test.py` | connect pipeline, custom notification, signs, keys, logs | connection UX |
+| `scripts/connect_test.py` | connect pipeline, custom notification, optional find, keys, logs | connection UX |
 | `scripts/step4_njy.py` | NJY CLI | device/history/notification ops |
 | `scripts/step1_identify.py` | identify CLI | GATT reporting |
 | `scripts/step4_client.py` | FitPro CLI | reference client |
@@ -253,6 +253,9 @@ unless asked.
 - Do not silently change protocol constants to "make it work".
 - Do not write an app message type directly as the cmd 11 `msgId`; translate it
   with `MESSAGE_ID_MAP` / `translate_message_id` like the app does.
+- Do not bundle find-watch into notification or connection tests. It is opt-in
+  (`--find`, `npm run find`) because it plays an alert on the watch; `notify`
+  must pass `--no-find`.
 - Do not bump the version without a log entry, or add a log entry without a
   version.
 - Do not reformat unrelated files in a focused change.

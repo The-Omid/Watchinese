@@ -183,16 +183,18 @@ unverified until a capture shows otherwise.
 ### Visible connection proof (`scripts/connect_test.py`)
 
 The watch's own "connected" icon may be driven by classic Bluetooth, not the
-BLE link, so the connection test adds two signs after the handshake:
+BLE link, so the connection test sends one visible sign after the handshake:
 
 - a notification, default title **Connected** and body
   `Watchinese link is up`; override with `--title`, `--message`, and
   `--msg-id` (app message type, default 3 = SMS)
-- a find-watch alert (`BC 00 02 02 01 01 02`, held for 2 s, then off)
 
-On the AR415PRO the find-watch alert is the confirmed visible sign: the watch
-shows/plays its find-my-watch alert after connecting. A vibration-only test did
-not produce a noticeable vibration, so the script uses the find-watch command.
+The find-watch alert (`BC 00 02 02 01 01 02`, held for 2 s, then off) is a
+**separate** opt-in action: pass `--find` or run `npm run find`. It is not part
+of the notification test, because playing an alert is a disruptive side effect
+that a message test should not trigger. On the AR415PRO the find-watch alert is
+the confirmed *visible* sign (the watch shows/plays it), while a vibration-only
+test did not produce a noticeable vibration.
 
 The script logs every `TX[n]` and `RX[n]` frame, the parsed command, and which
 replies arrived (`firmware`, `product`, `device_fun`, `sleep`). If the log shows

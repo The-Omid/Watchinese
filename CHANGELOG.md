@@ -13,6 +13,20 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Real-time HR/SpO2/BP capture once the watch-side measurement trigger is mapped.
 - OTA (`cmd 200/201/202`) format analysis, read-only first.
 
+## [0.4.1] - 2026-12-10
+
+### Fixed
+- `npm run notify` and the default connection test no longer play the
+  find-watch alert. `connect_test.py --find` now defaults to off, so a message
+  or connection test has no disruptive side effect.
+- Find-my-watch is its own `npm run find` command
+  (`--find --no-notify-connected`), separate from notification and connection
+  tests.
+
+### Added
+- `tests/test_connect_cli.py`: locks the opt-in `--find` default and the
+  separation between the `notify` and `find` npm scripts.
+
 ## [0.4.0] - 2026-12-10
 
 ### Added

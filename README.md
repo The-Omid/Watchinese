@@ -75,9 +75,12 @@ python -m pip install -r requirements.txt
 ## Quick start
 
 ```powershell
-# Auto-connect, handshake, notification, find-watch alert, full packet log
+# Auto-connect, handshake, notification, full packet log
 npm run connect
 npm run connect:quick        # 20 s hold
+
+# Find-my-watch is a separate command; it does not send a notification
+npm run find
 
 # Equivalent without npm
 python scripts/connect_test.py --seconds 120
@@ -125,10 +128,11 @@ captures/gatt_*.json/.md         GATT dumps from step1_identify
 
 | npm | Direct | Purpose |
 |---|---|---|
-| `npm run connect` | `python scripts/connect_test.py` | Auto-connect + handshake + signs + log |
+| `npm run connect` | `python scripts/connect_test.py` | Auto-connect + handshake + notification + log |
 | `npm run connect:hold` | `... --seconds 300` | Hold the link for 5 minutes |
 | `npm run connect:interactive` | `... --interactive` | Single-key command session |
-| `npm run notify` | `... --seconds 15 --title Watchinese --message "Hello from Watchinese" --msg-id 3` | Connect and send a custom notification |
+| `npm run notify` | `... --seconds 15 --title Watchinese --message "Hello from Watchinese" --msg-id 3 --no-find` | Connect and send a custom notification |
+| `npm run find` | `... --seconds 15 --find --no-notify-connected` | Connect and play find-my-watch only |
 | `npm run identify` | `python scripts/step1_identify.py` | Scan, GATT dump, chip fingerprint |
 | `npm run identify:arrow` | `... --name AR415` | Same, filtered to the Arrow |
 | `npm run njy` | `python scripts/step4_njy.py` | NJY device/history/notification client |
@@ -141,7 +145,8 @@ captures/gatt_*.json/.md         GATT dumps from step1_identify
 
 `connect_test.py` options include `--address`, `--name`, `--seconds`,
 `--handshake/--no-handshake`, `--notify-connected/--no-notify-connected`,
-`--find/--no-find`, `--find-seconds`, `--interactive/--no-interactive`,
+`--find` (find-watch alert, off by default), `--find-seconds`,
+`--interactive/--no-interactive`,
 `--title`, `--message`, `--msg-id` (app message type: 1 in-call, 2 missed
 call, 3 SMS, 7 QQ, 9 WeChat, 10 WhatsApp, ...), `--json`, `--log`, and
 `--summary`. The wire id for `cmd 11` is translated from `--msg-id` exactly as

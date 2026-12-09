@@ -1,6 +1,6 @@
 {
   "name": "watchinese",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "Open-source BLE research toolkit for the Arrow AR415PRO (NJY protocol)",
   "author": "The-Omid",
@@ -15,7 +15,8 @@
     "connect:quick": "python scripts/connect_test.py --seconds 20",
     "connect:hold": "python scripts/connect_test.py --seconds 300",
     "connect:interactive": "python scripts/connect_test.py --seconds 300 --interactive",
-    "notify": "python scripts/connect_test.py --seconds 15 --title Watchinese --message \"Hello from Watchinese\" --msg-id 3",
+    "notify": "python scripts/connect_test.py --seconds 15 --title Watchinese --message \"Hello from Watchinese\" --msg-id 3 --no-find",
+    "find": "python scripts/connect_test.py --seconds 15 --find --no-notify-connected",
     "identify": "python scripts/step1_identify.py",
     "identify:arrow": "python scripts/step1_identify.py --name AR415",
     "njy": "python scripts/step4_njy.py",

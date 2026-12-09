@@ -7,10 +7,10 @@ Run from the project root:
     python scripts/connect_test.py --seconds 300 --interactive
     python scripts/connect_test.py --no-find --no-handshake
 
-After the link is up it sends the MActive Pro handshake, one notification
-(`--title` / `--message` / `--msg-id`), and a find-watch alert (the confirmed
-visible sign on this unit; the vibration-only command did not produce a
-noticeable vibration).
+After the link is up it sends the MActive Pro handshake and one notification
+(`--title` / `--message` / `--msg-id`). The find-watch alert is separate: pass
+`--find` (or run `npm run find`) to play it. It is opt-in so notification and
+connection tests do not unexpectedly make the watch ring.
 
 While holding the link, press single keys (interactive TTY only):
     ?  help        i  device info     b  battery
@@ -363,8 +363,9 @@ def build_parser() -> argparse.ArgumentParser:
                         "(default), 7 QQ, 9 WeChat, 10 WhatsApp, 11 Gmail, "
                         "15 Twitter, 16 Facebook, 17 Messenger, 20 KakaoTalk. "
                         "The wire id is translated from this value.")
-    p.add_argument("--find", action=argparse.BooleanOptionalAction, default=True,
-                   help="Run the find-watch alert as a visible sign.")
+    p.add_argument("--find", action=argparse.BooleanOptionalAction, default=False,
+                   help="Run the find-watch alert (off by default; separate from "
+                        "notification tests). Equivalent to `npm run find`.")
     p.add_argument("--find-seconds", type=float, default=2.0)
     p.add_argument("--interactive", action=argparse.BooleanOptionalAction, default=None,
                    help="Enable single-key commands while holding (default: auto).")

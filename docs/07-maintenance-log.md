@@ -21,6 +21,21 @@ Entry template:
 
 ---
 
+## 0.4.1 - 2026-12-10 - Separate find-my-watch from notification tests
+
+- Request: `npm run notify` was also playing find-my-watch; make find-watch a
+  separate command, fix it, and keep tests reasonable.
+- Changed: `scripts/connect_test.py` (`--find` off by default),
+  `package.json` (`notify` passes `--no-find`; new `find` script),
+  `tests/test_connect_cli.py`, `README.md`, `docs/06-njy-protocol.md`,
+  `CHANGELOG.md`, `skills/watchinese/SKILL.md`, `docs/07-maintenance-log.md`.
+- Evidence: `connect_test.build_parser()` default; `package.json` scripts;
+  find-watch builder `BC 00 02 02 01 01 02` in `make_find_watch`.
+- Verified: `npm run check` (30 tests).
+- Hardware: none; the BLE scan still returned 0 devices.
+- Notes: the interactive `f` key still runs find-watch inside a held session;
+  that is manual and explicit. `npm run find` sends no notification.
+
 ## 0.4.0 - 2026-12-10 - Notification message ids, custom text, no history sync
 
 - Request: find how to send a notification with custom text, cover the watch's
