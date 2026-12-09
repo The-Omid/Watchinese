@@ -41,6 +41,10 @@ and unpair/forget the watch in Windows Bluetooth settings before connecting.
 # Identify. Saves captures/gatt_*.json and .md
 python step1_identify.py --name AR415
 
+# Connection test only: scan, connect, handshake, hold, and log every step
+python connect_test.py --seconds 120
+# log: captures/connect_*.log
+
 # Talk to the watch (time sync, device info, battery, history, notification)
 python step4_njy.py --address 24:06:11:50:01:A7 --listen 10
 python step4_njy.py --address 24:06:11:50:01:A7 `
@@ -48,6 +52,9 @@ python step4_njy.py --address 24:06:11:50:01:A7 `
 
 # Listen for real-time HR/SpO2/BP pushes while you start a measurement on the watch
 python step4_njy.py --address 24:06:11:50:01:A7 --no-set-time --listen 30
+
+# Trigger a measurement from Python and decode the cmd-120 stream (wear the watch)
+python step4_njy.py --address 24:06:11:50:01:A7 --no-set-time --ecg-seconds 30
 
 # Reference FitPro client (other watches)
 python step4_client.py --address AA:BB:CC:DD:EE:FF --hr-seconds 30

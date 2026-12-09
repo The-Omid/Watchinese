@@ -61,6 +61,12 @@ Be pessimistic until the app proves otherwise.
 Deliverable: a clear "streaming exists / does not exist" answer with the class
 and method evidence. Do not spend weeks on a capability the hardware lacks.
 
+On the AR415PRO specifically: the `0000ae00` service is a JieLi RCSP
+fingerprint, which is the kind of chip used for call audio. If the microphone
+is real, it is more likely exposed over classic Bluetooth (HFP/SCO/SPP) than
+over the NJY BLE channel. Check the phone's Bluetooth profile list for the
+watch before spending time on BLE audio.
+
 ---
 
 ## Stage 5 - custom watchface / resources

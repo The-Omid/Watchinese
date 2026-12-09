@@ -172,6 +172,35 @@ These arrive on ff03 while the watch is measuring (start it from the watch
 face). `step4_njy.py --listen 30` logs them. History buffers stay zero until
 the watch has recorded something.
 
+### Triggering a measurement from Python
+
+The app's `syncRealTimeECG` sends cmd **29** with payload `[isOpen, 1]`:
+
+```
+start:  BC 1D 02 02 01 01 02
+stop:   BC 1D 02 02 00 01 01
+```
+
+Confirmed on hardware: this starts a measurement and the watch streams cmd
+**120** (`hr_ecg`), payload `[status, value]`:
+
+| status | meaning |
+|---|---|
+| 0 | sample (value = ECG/PPG sample) |
+| 1 | not worn, measurement ended |
+| 2 | result (value = averaged result) |
+| 3 | active end |
+
+Observed frames: `BC 78 03 02 00 40 40` (sample 0x40) and
+`BC 78 03 02 03 00 03` (ended immediately when the watch was off the wrist).
+Wear the watch for a real run:
+
+```powershell
+python step4_njy.py --address ... --ecg-seconds 30
+```
+
+Status codes come from `ReceiveDataImpl` case 120.
+
 ## 9. What is still unknown
 
 - Whether commands 92/93/94 can be triggered from the phone; no builder exists

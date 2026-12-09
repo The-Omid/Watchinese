@@ -62,6 +62,15 @@ class NjyTests(unittest.TestCase):
         self.assertEqual(len(out), 1)
         self.assertEqual(out[0].payload.decode(), "NJ-F3W-2.0.2")
 
+    def test_ecg_sample(self):
+        raw = bytes.fromhex("bc780302004040")
+        frame = njy.parse(raw)
+        assert frame
+        self.assertTrue(frame.checksum_ok)
+        decoded = njy.decode(frame)
+        self.assertEqual(decoded["ecg_status"], "sample")
+        self.assertEqual(decoded["ecg_value"], 0x40)
+
     def test_day_samples(self):
         payload = bytes([0] * 8 + [72, 0, 0, 80])
         frame = njy.Frame(raw=b"", command=njy.CMD_HR_DAY, control=3,

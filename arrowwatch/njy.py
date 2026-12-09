@@ -104,14 +104,16 @@ CMD_OTA_DATA = 201
 CMD_OTA_END = 202
 
 COMMAND_NAMES = {
-    CMD_FIND_WATCH: "find_watch", CMD_NOTIFICATION: "notification", CMD_PRODUCT_ID: "product_id",
-    CMD_FIRMWARE: "firmware", CMD_DATETIME: "datetime", CMD_BATTERY: "battery",
-    CMD_SLEEP_DATA: "sleep", CMD_HR: "heart_rate", CMD_BP: "blood_pressure",
-    CMD_SPO2: "spo2", CMD_HR_DAY: "heart_rate_day", CMD_SPO2_DAY: "spo2_day",
-    CMD_HR_BP_SPO2: "hr_bp_spo2", CMD_BP_DAY: "blood_pressure_day",
-    CMD_ALL_DAY_FLAG: "all_day_flag", CMD_UNBIND: "unbind", CMD_OTA_START: "ota_start",
-    CMD_OTA_DATA: "ota_data", CMD_OTA_END: "ota_end",
+    CMD_FIND_WATCH: "find_watch", CMD_NOTIFICATION: "notification", CMD_MESSAGE_REPLY: "measure",
+    CMD_PRODUCT_ID: "product_id", CMD_FIRMWARE: "firmware", CMD_DATETIME: "datetime",
+    CMD_BATTERY: "battery", CMD_SLEEP_DATA: "sleep", CMD_HR: "heart_rate",
+    CMD_BP: "blood_pressure", CMD_SPO2: "spo2", CMD_HR_DAY: "heart_rate_day",
+    CMD_SPO2_DAY: "spo2_day", CMD_HR_BP_SPO2: "hr_bp_spo2", CMD_BP_DAY: "blood_pressure_day",
+    CMD_ALL_DAY_FLAG: "all_day_flag", CMD_UNBIND: "unbind", CMD_HR_ECG: "hr_ecg",
+    CMD_OTA_START: "ota_start", CMD_OTA_DATA: "ota_data", CMD_OTA_END: "ota_end",
 }
+
+ECG_STATUS = {0: "sample", 1: "not_worn", 2: "result", 3: "ended"}
 
 
 @dataclass
@@ -243,6 +245,9 @@ def decode(frame: Frame, now: datetime | None = None) -> dict:
         base["diastolic"] = p[1]
     elif frame.command == CMD_SPO2 and p:
         base["spo2"] = p[0]
+    elif frame.command == CMD_HR_ECG and len(p) >= 2:
+        base["ecg_status"] = ECG_STATUS.get(p[0], p[0])
+        base["ecg_value"] = p[1]
     elif frame.command in (CMD_HR_DAY, CMD_SPO2_DAY, CMD_BP_DAY):
         base["samples"] = _day_samples(frame.command, p, now)
     elif frame.command == CMD_SLEEP_DATA:
@@ -374,6 +379,10 @@ class NjyClient:
     async def set_phone_type(self, phone_type: int = 2) -> None:
         """Cmd 103: 2 = Android. The app sends this right after the time sync."""
         await self.send(build(CMD_PHONE_SYSTEM, bytes([phone_type, phone_type]), CTRL_WRITE))
+
+    async def start_measurement(self, on: bool = True) -> None:
+        """Cmd 29: the app's realTimeECG(29, isOpen). Confirmed to stream cmd 120."""
+        await self.send(build(CMD_MESSAGE_REPLY, bytes([1 if on else 0, 1]), CTRL_WRITE))
 
     async def device_fun(self) -> Optional[dict]:
         try:

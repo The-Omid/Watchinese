@@ -101,6 +101,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("input", nargs="?", help="Hex string, or a text file containing hex.")
     p.add_argument("--stdin", action="store_true", help="Read text from stdin.")
     p.add_argument("--json", action="store_true", dest="as_json")
+    p.add_argument("--protocol", choices=("auto", "fitpro", "njy"), default="auto",
+                   help="Frame family (auto detects 0xCD vs 0xBC).")
     args = p.parse_args(argv)
 
     chunks: list[tuple[int | None, bytes]] = []
@@ -120,7 +122,7 @@ def main(argv: list[str] | None = None) -> int:
     if not chunks:
         print("No hex byte runs of 8+ bytes found.", file=sys.stderr)
         return 2
-    return decode_stream(chunks, args.as_json)
+    return decode_stream(chunks, args.as_json, args.protocol)
 
 
 if __name__ == "__main__":

@@ -31,6 +31,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--name", default=None, help="Substring filter on advertised name.")
     p.add_argument("--scan-timeout", type=float, default=10.0)
     p.add_argument("--listen", type=float, default=8.0, help="Seconds to listen for pushed frames.")
+    p.add_argument("--ecg-seconds", type=float, default=0.0,
+                   help="Start the cmd-29 measurement, listen this long, then stop.")
     p.add_argument("--set-time", action=argparse.BooleanOptionalAction, default=True)
     p.add_argument("--notify", metavar="BODY", help="Send a test notification.")
     p.add_argument("--notify-title", default="Test")
@@ -93,6 +95,18 @@ async def run(args: argparse.Namespace) -> int:
         if args.notify:
             await client.send_notification(args.msg_id, args.notify_title, args.notify)
             print(f"Notification sent: {args.notify_title}: {args.notify}")
+
+        if args.ecg_seconds > 0:
+            print(f"Starting measurement for {args.ecg_seconds:.0f}s ...")
+            await client.start_measurement(True)
+            await asyncio.sleep(args.ecg_seconds)
+            await client.start_measurement(False)
+            ecg = [f for f in client.frames if f.get("ecg_status") == "sample"]
+            values = [f["ecg_value"] for f in ecg]
+            print(f"ECG samples: {len(values)}")
+            if values:
+                print(f"  first={values[:8]} last={values[-8:]} "
+                      f"min={min(values)} max={max(values)} avg={sum(values) / len(values):.1f}")
 
         print(f"Listening {args.listen:.0f}s for pushed frames (start a measurement on the watch) ...")
         await client.listen(args.listen)
