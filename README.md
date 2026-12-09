@@ -36,7 +36,9 @@ The FitPro `0xCD` protocol is implemented as a reference for other watches
 - MActive Pro handshake: time sync, firmware/product/device-function reads,
   Android phone-type, sleep read.
 - Device info, battery, firmware and UI versions.
-- "Connected" notification and the watch's find-my-watch alert.
+- Notifications with a custom title and body (`cmd 11`), using the app's
+  message-type numbers (SMS, WhatsApp, WeChat, ...).
+- The watch's find-my-watch alert.
 - NJY codec: frame build/parse, checksums, chunk reassembly, command map.
 - Read-only history queries for HR, SpO2, and blood pressure.
 - `cmd 29` measurement trigger and decoding of the resulting `cmd 120` stream.
@@ -80,6 +82,13 @@ npm run connect:quick        # 20 s hold
 # Equivalent without npm
 python scripts/connect_test.py --seconds 120
 
+# Custom notification: app type 3 = SMS, UTF-8 body up to 120 bytes
+python scripts/connect_test.py --title "Watchinese" \
+    --message "Hello from the PC" --msg-id 3
+
+# Shortcut: connect for 15 s and send "Hello from Watchinese"
+npm run notify
+
 # Interactive session: press ? for keys
 npm run connect:interactive
 
@@ -119,6 +128,7 @@ captures/gatt_*.json/.md         GATT dumps from step1_identify
 | `npm run connect` | `python scripts/connect_test.py` | Auto-connect + handshake + signs + log |
 | `npm run connect:hold` | `... --seconds 300` | Hold the link for 5 minutes |
 | `npm run connect:interactive` | `... --interactive` | Single-key command session |
+| `npm run notify` | `... --seconds 15 --title Watchinese --message "Hello from Watchinese" --msg-id 3` | Connect and send a custom notification |
 | `npm run identify` | `python scripts/step1_identify.py` | Scan, GATT dump, chip fingerprint |
 | `npm run identify:arrow` | `... --name AR415` | Same, filtered to the Arrow |
 | `npm run njy` | `python scripts/step4_njy.py` | NJY device/history/notification client |
@@ -132,7 +142,10 @@ captures/gatt_*.json/.md         GATT dumps from step1_identify
 `connect_test.py` options include `--address`, `--name`, `--seconds`,
 `--handshake/--no-handshake`, `--notify-connected/--no-notify-connected`,
 `--find/--no-find`, `--find-seconds`, `--interactive/--no-interactive`,
-`--msg-id`, `--message`, `--json`, `--log`, and `--summary`.
+`--title`, `--message`, `--msg-id` (app message type: 1 in-call, 2 missed
+call, 3 SMS, 7 QQ, 9 WeChat, 10 WhatsApp, ...), `--json`, `--log`, and
+`--summary`. The wire id for `cmd 11` is translated from `--msg-id` exactly as
+`MessageIdImpl.translateMessageId` does in MActive Pro.
 
 ## Project structure
 

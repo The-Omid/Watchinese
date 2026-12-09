@@ -143,26 +143,51 @@ phone type:  BC 67 02 02 02 02 04        (2 = Android)
 From `CmdMergeImpl.sendMessage` (cmd 11):
 
 ```
-payload = [msgId, titleLen-2, contentLen, titleBytes, contentBytes]
+payload = [msgIdWire, titleLen-2, contentLen, titleBytes, contentBytes]
 frame   = BC 0B 02 <payloadLen> <payload> <sum(payload)>
 ```
 
-- `titleBytes` = `"Title: "` (the `": "` is included; `titleLen-2` is the
-  visible title length).
-- `contentBytes` = UTF-8, truncated to 120 bytes.
-- Message id mapping (`MessageIdImpl`): 1->1, 2->2, 3->3, 4->14, 7->5, 8->10,
-  9->4, 10->11, 14->12, 15->8, 16->6, 17->7, 18->9, 20->13.
+- `msgType` is an **app** message type, translated by
+  `MessageIdImpl.translateMessageId` before it reaches the wire:
+  1->1, 2->2, 3->3, 4->14, 7->5, 8->10, 9->4, 10->11, 14->12, 15->8,
+  16->6, 17->7, 18->9, 20->13; any other value becomes 0.
+- `StringUtils.getIdbyPackageNames_TJ` supplies those app types:
+  1 in-call, 2 missed call, 3 SMS, 7 QQ, 9 WeChat, 10 WhatsApp, 11 Gmail,
+  15 Twitter, 16 Facebook, 17 Messenger, 20 KakaoTalk, 22 Viber,
+  26 Snapchat. Types with no translation entry (11, 22, 26) go out as 0.
+- `titleBytes` = UTF-8 of `"Title: "` (the `": "` is included;
+  `titleLen-2` is the title byte length; an empty title still sends `": "`
+  with length 0).
+- `contentBytes` = UTF-8 content. The app cuts raw bytes at 120. The Python
+  builder cuts at a UTF-8 character boundary and keeps <= 120 bytes, so a
+  multi-byte character is never split.
+- The app drops a notification whose content is empty after trimming and
+  removing spaces (`sendMessage` returns null).
 
-`NjyClient.send_notification(msg_id, title, content)` builds it. The write
-succeeds; whether the watch displays it depends on its notification setting and
-on MActive Pro not holding the link.
+`NjyClient.send_notification(msg_type, title, content)` builds it;
+`make_notification(..., translate=False)` sends a captured wire id verbatim.
+The write succeeds; whether the watch displays it depends on its notification
+setting and on MActive Pro not holding the link.
+
+### No message-history sync command
+
+The NJY branch has no command that replays old notifications. MActive Pro
+pushes each new notification as its own cmd 11 frame
+(`NotificationDataManager` -> `ProtocolUtil.setNotify(msgType, title,
+content)`), and its connect-time `SyncDataCallBack` only requests health/sport
+history (`syncRuiYuDevice`: SpO2, BP, sleep, sport, steps, HR). The watch's
+message list is therefore filled only by live cmd 11 pushes. A "sync messages"
+action on the watch has no matching command in this app; treat it as
+unverified until a capture shows otherwise.
 
 ### Visible connection proof (`scripts/connect_test.py`)
 
 The watch's own "connected" icon may be driven by classic Bluetooth, not the
 BLE link, so the connection test adds two signs after the handshake:
 
-- a notification titled **Connected** with the body `Watchinese link is up`
+- a notification, default title **Connected** and body
+  `Watchinese link is up`; override with `--title`, `--message`, and
+  `--msg-id` (app message type, default 3 = SMS)
 - a find-watch alert (`BC 00 02 02 01 01 02`, held for 2 s, then off)
 
 On the AR415PRO the find-watch alert is the confirmed visible sign: the watch

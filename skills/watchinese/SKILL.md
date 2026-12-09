@@ -77,7 +77,7 @@ docs disagree, one of them is a bug: fix it and cite the evidence.
 | `arrowwatch/client.py` | FitPro BLE client | FitPro transport only |
 | `arrowwatch/scanner.py` | scan + GATT dump | discovery/reporting |
 | `arrowwatch/chipdetect.py` | fingerprints | new family/UUID evidence |
-| `scripts/connect_test.py` | connect pipeline, signs, keys, logs | connection UX |
+| `scripts/connect_test.py` | connect pipeline, custom notification, signs, keys, logs | connection UX |
 | `scripts/step4_njy.py` | NJY CLI | device/history/notification ops |
 | `scripts/step1_identify.py` | identify CLI | GATT reporting |
 | `scripts/step4_client.py` | FitPro CLI | reference client |
@@ -217,12 +217,31 @@ unless asked.
 - Check `frame.checksum_ok`; a bad checksum means the capture is corrupt.
 - Banned: `cmd 200`, `201`, `202` (OTA). `cmd 121` is read-only but its 56-byte
   reply is only partly mapped - treat unknown fields as unverified.
+- Cmd 11 notification payload:
+  `[wireId, titleLen-2, contentLen, UTF8("Title: "), UTF8(body)]`. Body is
+  capped at 120 bytes; `make_notification` cuts at a UTF-8 boundary and
+  translates the app message type by default (`translate=False` = captured
+  wire id). Evidence: `CmdMergeImpl.sendMessage`, `MessageIdImpl`.
+- App message types -> wire ids: 1->1, 2->2, 3->3, 7->5, 9->4, 10->11,
+  16->6, 17->7, 20->13; unmapped (incl. 11, 22, 26) -> 0. App types: 1 in-call,
+  2 missed call, 3 SMS, 7 QQ, 9 WeChat, 10 WhatsApp, 11 Gmail, 15 Twitter,
+  16 Facebook, 17 Messenger, 20 KakaoTalk.
+- No notification-history sync command exists in the NJY branch. The app
+  pushes one cmd 11 per notification and on connect only syncs health/sport
+  history (`SyncDataCallBack.syncRuiYuDevice`). A watch "sync messages" action
+  has no matching command; do not invent one.
 
 ## Failure handling
 
 - Watch not found/connected: report it, keep the code path tested offline, and
   never claim a hardware success.
 - A command times out: log `REPLY ... TIMEOUT`, do not loop it indefinitely.
+- Notification TX succeeds but the watch shows nothing: check the app message
+  type and the watch's message settings; never claim it was displayed without
+  seeing it. There is no history-sync command to retry.
+- Printing a decoded emoji/CJK body on Windows cp1252 raises
+  `UnicodeEncodeError`; `tools/decode_hex.py` calls `use_utf8_stdio()`. Keep
+  new output paths UTF-8 safe.
 - A doc claims something the code does not: treat as a bug, fix both, note it
   in the log.
 - Unsure whether a byte means X: leave it unverified and add a follow-up under
@@ -232,6 +251,8 @@ unless asked.
 
 - Do not add ADB or root steps.
 - Do not silently change protocol constants to "make it work".
+- Do not write an app message type directly as the cmd 11 `msgId`; translate it
+  with `MESSAGE_ID_MAP` / `translate_message_id` like the app does.
 - Do not bump the version without a log entry, or add a log entry without a
   version.
 - Do not reformat unrelated files in a focused change.

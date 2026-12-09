@@ -96,7 +96,18 @@ def decode_stream(chunks: list[tuple[int | None, bytes]], as_json: bool,
     return 0 if total else 3
 
 
+def use_utf8_stdio() -> None:
+    """Let custom UTF-8 notification text print on Windows cp1252 consoles."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    use_utf8_stdio()
     p = argparse.ArgumentParser(description="Decode FitPro protocol hex dumps.")
     p.add_argument("input", nargs="?", help="Hex string, or a text file containing hex.")
     p.add_argument("--stdin", action="store_true", help="Read text from stdin.")

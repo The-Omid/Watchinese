@@ -47,6 +47,46 @@ class NjyTests(unittest.TestCase):
         self.assertEqual(frame.payload[2], 5)      # len("hello")
         self.assertTrue(packet[7:].startswith(b"Test: hello"))
 
+    def test_notification_frame_exact(self):
+        packet = njy.make_notification(3, "Test", "hello")
+        self.assertEqual(packet.hex(), "bc0b020e030405546573743a2068656c6c6f1a")
+
+    def test_notification_translates_app_type(self):
+        for app_type, wire_id in ((3, 3), (7, 5), (9, 4), (10, 11),
+                                  (16, 6), (17, 7), (20, 13), (22, 0)):
+            frame = njy.parse(njy.make_notification(app_type, "T", "x"))
+            assert frame
+            self.assertEqual(frame.payload[0], wire_id,
+                             f"app type {app_type} should map to {wire_id}")
+        raw = njy.parse(njy.make_notification(10, "T", "x", translate=False))
+        assert raw
+        self.assertEqual(raw.payload[0], 10)
+
+    def test_notification_decodes_title_and_body(self):
+        frame = njy.parse(njy.make_notification(9, "Alice", "hello there"))
+        assert frame
+        decoded = njy.decode(frame)
+        self.assertEqual(decoded["msg_id"], 4)       # WeChat app type 9
+        self.assertEqual(decoded["title"], "Alice: ")
+        self.assertEqual(decoded["content"], "hello there")
+
+    def test_notification_truncates_utf8_safely(self):
+        frame = njy.parse(njy.make_notification(3, "T", "😀" * 40))
+        assert frame
+        self.assertEqual(frame.payload[2], 120)
+        body = frame.payload[3 + len(b"T: "):]
+        self.assertEqual(len(body), 120)
+        self.assertEqual(body.decode("utf-8"), "😀" * 30)
+
+    def test_notification_rejects_oversized_payload(self):
+        with self.assertRaises(ValueError):
+            njy.make_notification(3, "x" * 300, "hello")
+
+    def test_notification_rejects_blank_content(self):
+        for blank in ("", "   ", "\t"):
+            with self.assertRaises(ValueError):
+                njy.make_notification(3, "Test", blank)
+
     def test_set_time(self):
         dt = datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone(timedelta(hours=3, minutes=30)))
         payload = njy.set_time_payload(dt)

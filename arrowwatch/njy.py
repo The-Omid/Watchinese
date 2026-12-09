@@ -115,6 +115,15 @@ COMMAND_NAMES = {
 
 ECG_STATUS = {0: "sample", 1: "not_worn", 2: "result", 3: "ended"}
 
+# App message type -> on-wire msg id. The app calls sendMessage(msgType, ...)
+# and writes MessageIdImpl.translateMessageId(msgType); unmapped types become
+# 0. App types come from StringUtils.getIdbyPackageNames_TJ: 1 in-call,
+# 2 missed call, 3 SMS, 7 QQ, 9 WeChat, 10 WhatsApp, 11 Gmail, 15 Twitter,
+# 16 Facebook, 17 Messenger, 20 KakaoTalk.
+MESSAGE_ID_MAP = {1: 1, 2: 2, 3: 3, 4: 14, 7: 5, 8: 10, 9: 4, 10: 11,
+                  14: 12, 15: 8, 16: 6, 17: 7, 18: 9, 20: 13}
+NOTIFICATION_CONTENT_MAX = 120
+
 
 @dataclass
 class Frame:
@@ -210,12 +219,44 @@ def make_set_time(dt: datetime | None = None) -> bytes:
     return build(CMD_DATETIME, set_time_payload(dt), CTRL_WRITE)
 
 
-def make_notification(msg_id: int, title: str = "", content: str = "") -> bytes:
-    """Cmd 11, payload = [msgId, titleLen-2, contentLen, title, content]."""
+def translate_message_id(msg_type: int) -> int:
+    """App message type -> wire msg id, matching MessageIdImpl.translateMessageId."""
+    return MESSAGE_ID_MAP.get(msg_type & 0xFF, 0)
+
+
+def truncate_utf8(text: str, limit: int = NOTIFICATION_CONTENT_MAX) -> bytes:
+    """UTF-8 bytes capped at `limit`, never splitting a character.
+
+    The app cuts raw bytes at 120; cutting at a character boundary keeps a
+    multi-byte character (accent, CJK, emoji) intact instead of leaving an
+    invalid tail.
+    """
+    data = text.encode("utf-8")
+    if len(data) <= limit:
+        return data
+    return data[:limit].decode("utf-8", "ignore").encode("utf-8")
+
+
+def make_notification(msg_type: int, title: str = "", content: str = "",
+                      *, translate: bool = True) -> bytes:
+    """Cmd 11, payload = [msgId, titleLen-2, contentLen, "Title: ", content].
+
+    `msg_type` is the app message type and is translated by default. Pass
+    `translate=False` to send an already-translated wire id from a capture.
+    Blank content and payloads over 255 bytes raise `ValueError`; the app
+    silently drops the former.
+    """
+    if not content.strip().replace(" ", ""):
+        raise ValueError("the app drops notifications with blank content")
+    wire_id = translate_message_id(msg_type) if translate else msg_type & 0xFF
     title_bytes = (title + ": ").encode("utf-8") if title else b": "
-    content_bytes = content.encode("utf-8")[:120]
-    payload = bytes([msg_id & 0xFF, max(0, len(title_bytes) - 2) & 0xFF, len(content_bytes) & 0xFF])
+    content_bytes = truncate_utf8(content)
+    payload = bytes([wire_id, max(0, len(title_bytes) - 2) & 0xFF,
+                     len(content_bytes) & 0xFF])
     payload += title_bytes + content_bytes
+    if len(payload) > 255:
+        raise ValueError("notification payload exceeds the one-byte length field "
+                         f"({len(payload)} > 255); shorten the title")
     return build(CMD_NOTIFICATION, payload, CTRL_WRITE)
 
 
@@ -238,6 +279,14 @@ def decode(frame: Frame, now: datetime | None = None) -> dict:
     elif frame.command == CMD_BATTERY:
         base["battery"] = p[0] if p else None
         base["raw_tail"] = p[1:].hex()
+    elif frame.command == CMD_NOTIFICATION and len(p) >= 3:
+        title_len = p[1] + 2
+        content_len = p[2]
+        title = p[3:3 + title_len]
+        content = p[3 + title_len:3 + title_len + content_len]
+        base["msg_id"] = p[0]
+        base["title"] = title.decode("utf-8", "replace")
+        base["content"] = content.decode("utf-8", "replace")
     elif frame.command == CMD_HR and p:
         base["heart_rate"] = p[0]
     elif frame.command == CMD_BP and len(p) >= 2:
@@ -373,8 +422,9 @@ class NjyClient:
         frame = await self.request(command)
         return _day_samples(command, frame.payload)
 
-    async def send_notification(self, msg_id: int, title: str, content: str) -> None:
-        await self.send(make_notification(msg_id, title, content))
+    async def send_notification(self, msg_type: int, title: str, content: str) -> None:
+        """Push one cmd-11 message. `msg_type` is the app type, not the wire id."""
+        await self.send(make_notification(msg_type, title, content))
 
     async def set_phone_type(self, phone_type: int = 2) -> None:
         """Cmd 103: 2 = Android. The app sends this right after the time sync."""

@@ -9,7 +9,7 @@ This script only uses normal read/write commands. It never writes firmware.
     python scripts/step4_njy.py --name AR415
     python scripts/step4_njy.py --address 24:06:11:50:01:A7
     python scripts/step4_njy.py --address ... --listen 30
-    python scripts/step4_njy.py --address ... --notify "hello" --notify-title Test --msg-id 1
+    python scripts/step4_njy.py --address ... --notify "hello" --notify-title Test --msg-id 3
 """
 
 from __future__ import annotations
@@ -38,7 +38,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--set-time", action=argparse.BooleanOptionalAction, default=True)
     p.add_argument("--notify", metavar="BODY", help="Send a test notification.")
     p.add_argument("--notify-title", default="Test")
-    p.add_argument("--msg-id", type=int, default=1, help="NJY message id (1=SMS-like).")
+    p.add_argument("--msg-id", type=int, default=3,
+                   help="App message type (1 in-call, 2 missed call, 3 SMS, "
+                        "7 QQ, 9 WeChat, 10 WhatsApp, ...). Translated to the "
+                        "wire id the way the app does.")
     p.add_argument("--write-uuid", default=njy.WRITE_UUID)
     p.add_argument("--notify-uuid", default=njy.NOTIFY_UUID)
     p.add_argument("--log", default=None)
@@ -95,8 +98,10 @@ async def run(args: argparse.Namespace) -> int:
                 print(f"{label} history: no response")
 
         if args.notify:
-            await client.send_notification(args.msg_id, args.notify_title, args.notify)
+            packet = njy.make_notification(args.msg_id, args.notify_title, args.notify)
+            await client.send(packet)
             print(f"Notification sent: {args.notify_title}: {args.notify}")
+            print(f"Frame: {packet.hex()}")
 
         if args.ecg_seconds > 0:
             print(f"Starting measurement for {args.ecg_seconds:.0f}s ...")

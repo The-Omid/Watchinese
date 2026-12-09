@@ -7,9 +7,10 @@ Run from the project root:
     python scripts/connect_test.py --seconds 300 --interactive
     python scripts/connect_test.py --no-find --no-handshake
 
-After the link is up it sends the MActive Pro handshake, a "Connected"
-notification, and a find-watch alert (the confirmed visible sign on this unit;
-the vibration-only command did not produce a noticeable vibration).
+After the link is up it sends the MActive Pro handshake, one notification
+(`--title` / `--message` / `--msg-id`), and a find-watch alert (the confirmed
+visible sign on this unit; the vibration-only command did not produce a
+noticeable vibration).
 
 While holding the link, press single keys (interactive TTY only):
     ?  help        i  device info     b  battery
@@ -221,9 +222,11 @@ async def run(args: argparse.Namespace) -> int:
             log("SIGN: find-watch alert OFF")
 
         async def send_connected_notification() -> None:
-            note = njy.make_notification(args.msg_id, "Connected", args.message)
+            note = njy.make_notification(args.msg_id, args.title, args.message)
             await tx("notification", note)
-            log("SIGN: notification 'Connected' sent")
+            log(f"SIGN: notification sent (app type={args.msg_id}, "
+                f"title={args.title!r}, body={args.message!r}); "
+                "whether the watch shows it depends on its message settings")
 
         if args.handshake:
             log("HANDSHAKE: time -> firmware -> product -> device_fun -> phone_type -> sleep")
@@ -352,8 +355,14 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Send the MActive Pro time/phone-type/read sequence.")
     p.add_argument("--notify-connected", action=argparse.BooleanOptionalAction, default=True,
                    help="Send a 'Connected' notification.")
-    p.add_argument("--message", default="Watchinese link is up")
-    p.add_argument("--msg-id", type=int, default=1, help="NJY message id (1=SMS-like).")
+    p.add_argument("--title", default="Connected", help="Notification title.")
+    p.add_argument("--message", default="Watchinese link is up",
+                   help="Notification body (UTF-8, up to 120 bytes).")
+    p.add_argument("--msg-id", type=int, default=3,
+                   help="App message type: 1 in-call, 2 missed call, 3 SMS "
+                        "(default), 7 QQ, 9 WeChat, 10 WhatsApp, 11 Gmail, "
+                        "15 Twitter, 16 Facebook, 17 Messenger, 20 KakaoTalk. "
+                        "The wire id is translated from this value.")
     p.add_argument("--find", action=argparse.BooleanOptionalAction, default=True,
                    help="Run the find-watch alert as a visible sign.")
     p.add_argument("--find-seconds", type=float, default=2.0)

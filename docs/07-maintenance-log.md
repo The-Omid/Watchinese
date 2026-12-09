@@ -21,6 +21,32 @@ Entry template:
 
 ---
 
+## 0.4.0 - 2026-12-10 - Notification message ids, custom text, no history sync
+
+- Request: find how to send a notification with custom text, cover the watch's
+  "sync messages" behaviour in the connection test, and add an npm shortcut
+  that sends a custom message.
+- Changed: `arrowwatch/njy.py`, `scripts/connect_test.py`,
+  `scripts/step4_njy.py`, `tools/decode_hex.py`, `tests/test_njy.py`,
+  `docs/06-njy-protocol.md`, `docs/00-findings.md`, `README.md`,
+  `CHANGELOG.md`, `package.json`, `skills/watchinese/SKILL.md`,
+  `docs/07-maintenance-log.md`.
+- Evidence: `CmdMergeImpl.sendMessage` (payload layout and 120-byte cut),
+  `MessageIdImpl.translateMessageId` (app type -> wire id),
+  `StringUtils.getIdbyPackageNames_TJ` (package -> app type),
+  `NotificationDataManager.SendNotficationDataThread` (one cmd 11 push per
+  notification), `SyncDataCallBack.syncRuiYuDevice` (health/sport only, no
+  message sync).
+- Verified: `npm run check` (25 tests); offline decode of
+  `make_notification(10, "Alice", "Hello 👋")` gives `msg_id` 11,
+  `checksum_ok=True`, title `Alice: `, content `Hello 👋`.
+- Hardware: none during this run; a 6 s BLE scan returned 0 devices, so no
+  live frame was captured.
+- Notes: the app cuts content at raw byte 120; the builder cuts at a UTF-8
+  boundary. Blank bodies and payloads over 255 bytes raise `ValueError`. The
+  watch's "sync messages" action has no command in MActive Pro 1.4.0's NJY
+  branch; only live cmd 11 pushes fill its message list.
+
 ## 0.3.0 - 2026-12-10 - Repository skill, self-check gate, maintenance log
 
 - Request: add a repo skill for fix/update/improve requests, reference it in

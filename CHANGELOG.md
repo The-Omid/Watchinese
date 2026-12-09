@@ -13,6 +13,36 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Real-time HR/SpO2/BP capture once the watch-side measurement trigger is mapped.
 - OTA (`cmd 200/201/202`) format analysis, read-only first.
 
+## [0.4.0] - 2026-12-10
+
+### Added
+- `njy.translate_message_id` and `MESSAGE_ID_MAP`: app message type -> wire
+  msg id, copied from `MessageIdImpl.translateMessageId`.
+- `njy.truncate_utf8`: UTF-8-safe 120-byte content cut for notifications.
+- Notification decoding in `njy.decode` (`msg_id`, `title`, `content`), so a
+  cmd 11 frame can be verified with `tools/decode_hex.py`.
+- `scripts/connect_test.py --title`, plus `--msg-id` help for the app message
+  types. `scripts/step4_njy.py` prints the exact notification frame.
+- `npm run notify`: a 15 s connect that sends the custom text
+  `Hello from Watchinese` as an SMS-type notification (`--msg-id 3`).
+- `tools/decode_hex.py` switches stdout/stderr to UTF-8 on Windows, so a
+  notification body with emoji or CJK text decodes without a cp1252 crash.
+
+### Changed
+- `make_notification` / `NjyClient.send_notification` now take an **app**
+  message type and translate it, matching the app, instead of writing the byte
+  verbatim. Use `translate=False` for a captured wire id.
+- Default notification type is 3 (SMS) in both CLIs; `--msg-id 1` is an
+  in-call message, not SMS.
+- Content is truncated at a UTF-8 character boundary rather than mid-character.
+  Payloads over 255 bytes and blank bodies raise `ValueError` (the app drops
+  the latter).
+
+### Documented
+- `docs/06-njy-protocol.md`: message-id mapping, blank-content drop, and the
+  finding that the NJY branch has no notification-history sync command;
+  `SyncDataCallBack` only pulls health/sport history.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

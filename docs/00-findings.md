@@ -237,6 +237,13 @@ The `0000ae00` service is a JieLi RCSP fingerprint and a `000001ff` service is
 an NJY/RuiYu fingerprint; the watch exposes both, so a UUID-only detector is
 ambiguous. The advertisement (`0xBCBC`) resolves it to NJY.
 
+Notification push is confirmed in the app: `CmdMergeImpl.sendMessage` builds
+cmd 11 as `[wireId, titleLen-2, contentLen, "Title: ", UTF-8 body]`, where
+`wireId` is `MessageIdImpl.translateMessageId(appMessageType)`.
+`NotificationDataManager` sends one frame per notification. The NJY branch has
+no message-history sync command; `SyncDataCallBack.syncRuiYuDevice` requests
+health/sport history only (SpO2, BP, sleep, sport, steps, HR).
+
 Unresolved: `cc353442-be58-4ea2-876e-11d8d6976366` / `c551c36a-...` is not in
 any Arrow-hosted APK (FitPro, MActive, MActive Pro, Wear Pro, RDfit, WearFit
 Pro, FereFit). FitPro `0xCD` frames and JieLi RCSP `FE DC BA` info queries both
