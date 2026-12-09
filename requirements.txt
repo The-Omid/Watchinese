@@ -1,0 +1,2 @@
+bleak>=0.21
+openwearota>=0.0.1a2

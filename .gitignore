@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+apk/
+jadx_*/
+captures/*.jsonl
+captures/*.json
+captures/*.md
+!captures/README.md
+captures/*.log
+captures/*.pcap
+captures/*.pcapng
