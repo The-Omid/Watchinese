@@ -17,6 +17,13 @@ commands. This document is the boundary between "talking to the watch" and
 
 A reboot fixes stages 1-3. Nothing fixes a bad bootloader except SWD/UART pads.
 
+> **Update 2026-12-10 (static evidence):** the NJY branch's app does not send
+> firmware through the `0xBC` frames. `DlgInstallFota` gives the image to the
+> Realtek DFU SDK (`RuiYuSdkManage` -> `RtkDfu`), and the update metadata comes
+> from `cmdID 5305`. That is evidence for a Realtek-family update path, not a
+> confirmed chip or a safe flashing route. Nothing here is implemented; the
+> no-OTA gate stays absolute. See `docs/00` §11 and `docs/06` §8a.
+
 ---
 
 ## Stage 1-3 - normal protocol (safe)

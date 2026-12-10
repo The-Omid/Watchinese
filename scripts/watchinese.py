@@ -17,19 +17,26 @@ import argparse
 import asyncio
 import csv
 import json
+import os
 import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+# Source layout: scripts/watchinese.py -> repo root. In the single-file
+# zipapp build this file is the archive's __main__.py, so the parent is the
+# archive name and the bundled `arrowwatch` package is already on sys.path.
+_HERE = Path(__file__).resolve()
+if _HERE.parent.name == "scripts":
+    ROOT = _HERE.parents[1]
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
 
-from arrowwatch import commands, config, decoders, njy, safety, simulator  # noqa: E402
+from arrowwatch import (bridge, cloud, commands, config, decoders,  # noqa: E402
+                        group as group_mod, njy, safety, simulator)
 from arrowwatch.models import Battery, DeviceInfo  # noqa: E402
 from arrowwatch.store import Store  # noqa: E402
 
-VERSION = "0.10.1"
+VERSION = "0.12.0"
 
 
 def _json_default(value):
@@ -42,13 +49,31 @@ def _print_json(data) -> None:
     print(json.dumps(data, indent=2, default=_json_default))
 
 
+def _is_termux() -> bool:
+    """True on Android/Termux, where the BLE adapter is not exposed."""
+    return bool(os.environ.get("TERMUX_VERSION")
+                or "com.termux" in os.environ.get("PREFIX", "")
+                or Path("/system/build.prop").exists())
+
+
+def _ble_hint(message: str) -> str:
+    if _is_termux():
+        return (message + " Android/Termux has no BLE API, so no BLE command "
+                "can work here. Keep the watch on a PC and run "
+                "`watchinese bridge --listen 0.0.0.0:8765 --token SECRET "
+                "--allow-find --poll 30`; then on the phone run "
+                "`watchinese tui --lite --bridge <PC-IP>:8765 "
+                "--bridge-token SECRET` (docs/12-android-tmux.md).")
+    return message
+
+
 def _require_bleak() -> None:
     try:
         import bleak  # noqa: F401
     except ModuleNotFoundError as exc:
-        raise SystemExit(
+        raise SystemExit(_ble_hint(
             "bleak is not installed. Run `python -m pip install -r requirements.txt` "
-            "and retry.") from exc
+            "and retry.")) from exc
 
 
 def _is_njy_advert(adv) -> bool:
@@ -151,7 +176,8 @@ def cmd_info(args: argparse.Namespace) -> int:
         devices = asyncio.run(scanner.scan(args.timeout))
         matches = scanner.filter_devices(devices, args.name or "AR415")
         if not matches:
-            print("No watch found. Pass --address or turn the watch on.", file=sys.stderr)
+            print(_ble_hint("No watch found. Pass --address or turn the "
+                            "watch on."), file=sys.stderr)
             return 2
         address = matches[0].address
         print(f"Using {matches[0].name or '(unnamed)'} at {address}")
@@ -228,7 +254,8 @@ async def _connect(args):
         devices = await scanner.scan(getattr(args, "scan_timeout", 8.0))
         matches = scanner.filter_devices(devices, getattr(args, "name", "AR415"))
         if not matches:
-            raise RuntimeError("no watch found; pass --address or wake the watch")
+            raise RuntimeError(_ble_hint(
+                "no watch found; pass --address or wake the watch"))
         address = matches[0].address
     client = njy.NjyClient(address, log=lambda _msg: None)
     await client.connect()
@@ -686,22 +713,370 @@ def cmd_capabilities(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- PC bridge -------------------------------------------------------------
+
+def _emit_bridge_event(event, args, events_fh) -> None:
+    line = json.dumps(event.to_dict(), ensure_ascii=False,
+                      default=_json_default)
+    if events_fh is not None:
+        events_fh.write(line + "\n")
+        events_fh.flush()
+    if args.json:
+        print(line)
+    else:
+        data = json.dumps(event.data, ensure_ascii=False, default=_json_default)
+        print(f"{event.ts:>12.3f} {event.kind:<22} {data}")
+
+
+def _emit_hook_results(results, args) -> None:
+    for result in results:
+        if args.json:
+            print(json.dumps({"type": "hook_result", **result},
+                             ensure_ascii=False, default=_json_default))
+        else:
+            status = "ok" if result.get("ok") else "skipped/error"
+            detail = f" ({result['error']})" if result.get("error") else ""
+            print(f"  hook {result.get('rule')}: {result.get('action')} "
+                  f"{status}{detail}")
+
+
+async def _run_bridge_replay(args, rules, events_fh) -> int:
+    entries = simulator.load_capture(args.replay)
+    runner = bridge.ActionRunner(allow_exec=args.allow_exec,
+                                 notify_min_interval=args.notify_min_interval)
+    engine = bridge.Bridge(rules, runner=runner)
+    count = 0
+    for event in simulator.replay_events(entries, include_tx=args.include_tx):
+        for item in bridge.normalize_event(event):
+            count += 1
+            _emit_bridge_event(item, args, events_fh)
+            _emit_hook_results(await engine.handle(item), args)
+    if not args.json:
+        print(f"{count} bridge event(s) from {args.replay}; no BLE used.")
+    return 0
+
+
+async def _poll_live(client, interval: float) -> None:
+    """Request the combined 105 snapshot on a timer (read-only)."""
+    while True:
+        try:
+            await client.request(njy.CMD_SYNC_REQUEST, timeout=3.0)
+        except asyncio.TimeoutError:
+            pass
+        await asyncio.sleep(interval)
+
+
+async def _run_bridge_live(args, rules, events_fh) -> int:
+    from arrowwatch import scanner
+
+    address = args.address
+    if not address:
+        devices = await scanner.scan(args.scan_timeout)
+        matches = scanner.filter_devices(devices, args.name or "AR415")
+        if not matches:
+            raise RuntimeError(_ble_hint(
+                "no watch found; pass --address or wake the watch"))
+        address = matches[0].address
+        if not args.json:
+            print(f"Using {matches[0].name or '(unnamed)'} at {address}")
+
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue = asyncio.Queue()
+    client = njy.NjyClient(address, log=lambda _msg: None)
+
+    async def notify(title: str, body: str, app_type: int) -> None:
+        packet = bridge.safe_frame(njy.make_notification(app_type, title, body))
+        await client.send(packet)
+        queue.put_nowait(bridge.BridgeEvent(
+            "pc.notification_sent",
+            data={"title": title, "body": body, "app_type": app_type}))
+
+    async def find(seconds: float) -> None:
+        on = bridge.safe_frame(njy.make_find_watch(True))
+        off = bridge.safe_frame(njy.make_find_watch(False))
+        await client.send(on)
+        try:
+            await asyncio.sleep(seconds)
+        finally:
+            await client.send(off)
+
+    async def read(command: int, timeout: float = 5.0) -> None:
+        # The reply is broadcast as a normal bridge event to every client.
+        await client.request(command, timeout=timeout)
+
+    runner = bridge.ActionRunner(notify=notify, allow_exec=args.allow_exec,
+                                 notify_min_interval=args.notify_min_interval)
+    engine = bridge.Bridge(rules, runner=runner)
+
+    server = None
+    if args.listen:
+        host, port = bridge.parse_listen(args.listen)
+        if host not in ("127.0.0.1", "localhost", "::1") and not args.token:
+            raise RuntimeError("non-loopback --listen needs --token")
+        server = bridge.BridgeServer(notify=notify, find=find, read=read,
+                                     token=args.token,
+                                     allow_find=args.allow_find)
+        await server.start(host, port)
+        if not args.json:
+            print(f"Bridge listening on {host}:{port}", file=sys.stderr)
+
+    def on_frame(frame, decoded) -> None:
+        for item in bridge.normalize_decoded(decoded, raw_hex=frame.raw.hex()):
+            loop.call_soon_threadsafe(queue.put_nowait, item)
+
+    client.on_frame = on_frame
+
+    async def consume() -> None:
+        while True:
+            item = await queue.get()
+            _emit_bridge_event(item, args, events_fh)
+            if server is not None:
+                await server.broadcast(item)
+            _emit_hook_results(await engine.handle(item), args)
+
+    task = asyncio.create_task(consume())
+    poll_task = None
+    try:
+        await client.connect()
+        queue.put_nowait(bridge.BridgeEvent(
+            "link.connected", data={"address": address}))
+        if args.poll > 0:
+            poll_task = asyncio.create_task(_poll_live(client, args.poll))
+        if args.seconds > 0:
+            try:
+                await asyncio.wait_for(task, timeout=args.seconds)
+            except asyncio.TimeoutError:
+                pass
+        else:
+            await task
+    finally:
+        if poll_task is not None:
+            poll_task.cancel()
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, *([poll_task] if poll_task else []),
+                             return_exceptions=True)
+        await client.disconnect()
+        if server is not None:
+            await server.stop()
+    return 0
+
+
+def cmd_bridge(args: argparse.Namespace) -> int:
+    try:
+        rules = bridge.load_rules(args.rules) if args.rules else []
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(f"Rules error: {exc}", file=sys.stderr)
+        return 1
+    if args.allow_exec:
+        print("WARNING: --allow-exec lets hook rules run local programs.",
+              file=sys.stderr)
+    events_fh = None
+    if args.events:
+        events_fh = open(args.events, "a", encoding="utf-8")
+    try:
+        if args.replay:
+            return asyncio.run(_run_bridge_replay(args, rules, events_fh))
+        _require_bleak()
+        return asyncio.run(_run_bridge_live(args, rules, events_fh))
+    finally:
+        if events_fh is not None:
+            events_fh.close()
+
+
+# --- read-only vendor firmware check --------------------------------------
+
+async def _read_identity(address: str, timeout: float) -> tuple[str, bytes]:
+    client = njy.NjyClient(address, log=lambda _msg: None)
+    await client.connect()
+    try:
+        firmware = await client.request(njy.CMD_FIRMWARE, timeout=timeout)
+        product = await client.request(njy.CMD_PRODUCT_ID, timeout=timeout)
+        text = firmware.payload.decode("ascii", "replace").strip("\x00 ")
+        return text, product.payload
+    finally:
+        await client.disconnect()
+
+
+def _confirm_vendor_lookup(args: argparse.Namespace) -> bool:
+    if args.yes:
+        return True
+    if not sys.stdin.isatty():
+        print("Refusing the vendor request without --yes in a non-interactive "
+              "shell.", file=sys.stderr)
+        return False
+    answer = input("POST firmware metadata to http://api.microwear.com/api/ ? "
+                   "[y/N] ")
+    if answer.strip().lower() not in ("y", "yes"):
+        print("Cancelled; no request made.")
+        return False
+    return True
+
+
+def cmd_update_check(args: argparse.Namespace) -> int:
+    dfu_version = args.dfu_version
+    product_hex = args.product_hex
+    if args.address:
+        _require_bleak()
+        try:
+            firmware, product = asyncio.run(
+                _read_identity(args.address, args.timeout))
+        except Exception as exc:
+            print(f"Could not read the watch: {exc}", file=sys.stderr)
+            return 1
+        dfu_version = dfu_version or firmware
+        if product:
+            product_hex = product.hex().upper()
+        if not args.json:
+            print(f"Read firmware {firmware}  product {product_hex}")
+    if not dfu_version:
+        print("update-check needs --dfu-version or --address.", file=sys.stderr)
+        return 1
+    if not _confirm_vendor_lookup(args):
+        return 1
+
+    query = cloud.DfuQuery(
+        dfu_version=dfu_version, product_hex=product_hex, lcd=args.lcd,
+        tool_version=args.tool_version,
+        include_hardware_info=not args.no_hardware_info, lang=args.lang)
+    try:
+        result = cloud.fetch_dfu_check(query, allow_network=True)
+    except cloud.VendorLookupError as exc:
+        print(f"Vendor lookup failed: {exc}", file=sys.stderr)
+        return 1
+
+    out_dir = Path("captures")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"update_check_{int(time.time())}.json"
+    path.write_text(json.dumps(result.raw, ensure_ascii=False, indent=2),
+                    encoding="utf-8")
+
+    if args.json:
+        _print_json(result.as_dict())
+        return 0
+    if result.update_available:
+        print(f"Update advertised: {result.app_version or '(no version)'}  "
+              f"updateFlag={result.update_flag}")
+        if result.url:
+            print(f"Image URL: {result.url}")
+        print("No image was downloaded and nothing was sent to the watch; "
+              "flashing is blocked.")
+    else:
+        print(f"No update advertised (updateFlag={result.update_flag}).")
+    if not result.success:
+        print(f"Vendor reply was not successful: {result.message or result.code}")
+    print(f"Raw reply cached to {path} (unverified server data).")
+    return 0
+
+
+# --- multi-watch group -----------------------------------------------------
+
+async def _run_group(args) -> dict:
+    grp = group_mod.WatchGroup(name_filter=args.name,
+                               max_watches=args.max,
+                               scan_interval=args.interval)
+    if args.address:
+        await grp.add(args.address, connect=True)
+    deadline = time.time() + args.seconds if args.seconds > 0 else None
+    notified = False
+    found = False
+    last_poll = 0.0
+    broadcasts: list[dict] = []
+    try:
+        while True:
+            await grp.scan_once(timeout=args.scan_timeout)
+            ready = grp.ready_targets
+            if ready and args.notify and not notified:
+                packet = njy.make_notification(args.type, args.title, args.notify)
+                results = await grp.broadcast(packet)
+                broadcasts.append({"action": "notify",
+                                   "results": [r.as_dict() for r in results]})
+                notified = True
+            if ready and args.find and not found:
+                on = await grp.broadcast(njy.make_find_watch(True))
+                await asyncio.sleep(2.0)
+                off = await grp.broadcast(njy.make_find_watch(False))
+                broadcasts.append({"action": "find",
+                                   "on": [r.as_dict() for r in on],
+                                   "off": [r.as_dict() for r in off]})
+                found = True
+            if ready and args.poll > 0 and time.time() - last_poll >= args.poll:
+                await grp.request_all(njy.CMD_SYNC_REQUEST, timeout=3.0)
+                last_poll = time.time()
+            if not args.json:
+                print(f"{len(grp.targets)} watch(es), {len(ready)} ready")
+            if args.once:
+                break
+            if deadline is not None and time.time() >= deadline:
+                break
+            await asyncio.sleep(args.interval)
+    finally:
+        await grp.disconnect_all()
+    return {"targets": grp.as_dict(), "broadcasts": broadcasts,
+            "notified": notified, "find": found,
+            "scan_error": grp.last_scan_error}
+
+
+def cmd_group(args: argparse.Namespace) -> int:
+    _require_bleak()
+    result = asyncio.run(_run_group(args))
+    if args.json:
+        _print_json(result)
+        return 0
+    rows = result["targets"]
+    if not rows:
+        print("No watches found. Keep the watch awake and close MActive Pro.")
+        return 2
+    print(f"\n{'Name':<18} {'Address':<18} {'State':<12} RSSI")
+    print("-" * 60)
+    for row in rows:
+        print(f"{(row['name'] or '(unnamed)'):<18} {row['address']:<18} "
+              f"{row['state']:<12} {row['rssi'] if row['rssi'] is not None else '-'}")
+    for item in result["broadcasts"]:
+        print(json.dumps(item, default=_json_default))
+    return 0
+
+
 # --- tui / dispatch --------------------------------------------------------
 
 def cmd_tui(args: argparse.Namespace) -> int:
-    try:
-        from arrowwatch.tui.app import run as run_tui
-    except ModuleNotFoundError:
-        print("The TUI needs Textual. Install it with:", file=sys.stderr)
-        print("  python -m pip install -r requirements-tui.txt", file=sys.stderr)
-        return 1
     cfg = config.load_config(getattr(args, "config", None))
     if getattr(args, "plain", False):
         cfg.ui.plain = True
+    if getattr(args, "lite", False):
+        from arrowwatch.tui.lite import run_lite
+        return run_lite(simulate=args.simulate, theme=args.theme,
+                        animation=not args.no_animation, cfg=cfg,
+                        fixed_clock=getattr(args, "fixed_clock", False),
+                        script=getattr(args, "script", None),
+                        bridge=getattr(args, "bridge", None),
+                        bridge_token=getattr(args, "bridge_token", None))
+    try:
+        from arrowwatch.tui.app import run as run_tui
+    except ModuleNotFoundError:
+        interactive = sys.stdin.isatty() and sys.stdout.isatty()
+        if interactive:
+            print("Textual is not installed; starting the lite console "
+                  "(--lite).", file=sys.stderr)
+            from arrowwatch.tui.lite import run_lite
+            return run_lite(simulate=args.simulate, theme=args.theme,
+                            animation=not args.no_animation, cfg=cfg,
+                            fixed_clock=getattr(args, "fixed_clock", False),
+                            script=getattr(args, "script", None),
+                            bridge=getattr(args, "bridge", None),
+                            bridge_token=getattr(args, "bridge_token", None))
+        print("The TUI needs Textual. Install it with:", file=sys.stderr)
+        print("  python -m pip install -r requirements-tui.txt", file=sys.stderr)
+        print("Or use the zero-dependency console: watchinese tui --lite",
+              file=sys.stderr)
+        return 1
     return run_tui(simulate=args.simulate, theme=args.theme,
                    animation=not args.no_animation, cfg=cfg,
                    fixed_clock=getattr(args, "fixed_clock", False),
-                   script=getattr(args, "script", None))
+                   script=getattr(args, "script", None),
+                   many=getattr(args, "many", None),
+                   scan_interval=getattr(args, "scan_interval", None),
+                   max_watches=getattr(args, "max_watches", None))
 
 
 def _add_ble(parser: argparse.ArgumentParser, name_default: str = "AR415") -> None:
@@ -834,6 +1209,85 @@ def build_parser() -> argparse.ArgumentParser:
     capabilities.add_argument("--hardware", default="463357")
     capabilities.set_defaults(func=cmd_capabilities)
 
+    bridge_parser = sub.add_parser(
+        "bridge", parents=[common],
+        help="Relay watch events to PC tools and accept notify/find controls.")
+    _add_ble(bridge_parser)
+    bridge_parser.add_argument(
+        "--rules", default=None, metavar="FILE",
+        help="JSON hook rules (log/notify/webhook/exec).")
+    bridge_parser.add_argument(
+        "--replay", default=None, metavar="FILE",
+        help="Replay a JSONL capture instead of using BLE.")
+    bridge_parser.add_argument(
+        "--include-tx", action="store_true",
+        help="Include TX entries when used with --replay.")
+    bridge_parser.add_argument(
+        "--listen", default=None, metavar="HOST:PORT",
+        help="Serve loopback JSON-lines events/controls (default port 8765).")
+    bridge_parser.add_argument("--token", default=None,
+                               help="Require this token on the control socket.")
+    bridge_parser.add_argument(
+        "--allow-find", action="store_true",
+        help="Allow the control socket to play the find-watch alert.")
+    bridge_parser.add_argument(
+        "--allow-exec", action="store_true",
+        help="Allow exec hook actions (arbitrary local programs).")
+    bridge_parser.add_argument(
+        "--events", default=None, metavar="FILE",
+        help="Append every bridge event as JSONL to this file.")
+    bridge_parser.add_argument(
+        "--poll", type=float, default=0.0, metavar="SECONDS",
+        help="Request the read-only 105 snapshot every N seconds (0 = off).")
+    bridge_parser.add_argument(
+        "--seconds", type=float, default=0.0,
+        help="Stop after N seconds (0 = run until Ctrl+C).")
+    bridge_parser.add_argument(
+        "--notify-min-interval", type=float, default=1.0,
+        help="Minimum seconds between hook notifications (default 1).")
+    bridge_parser.set_defaults(func=cmd_bridge)
+
+    update = sub.add_parser(
+        "update-check", parents=[common],
+        help="Read-only vendor firmware metadata check (opt-in network).")
+    _add_ble(update)
+    update.add_argument("--dfu-version", default=None,
+                        help="Firmware string; omit to read it from --address.")
+    update.add_argument("--product-hex", default=cloud.DEFAULT_PRODUCT_HEX,
+                        help="Product id as hex (cmd 60 bytes).")
+    update.add_argument("--lcd", type=int, default=0)
+    update.add_argument("--tool-version", default="")
+    update.add_argument("--lang", default="en")
+    update.add_argument("--no-hardware-info", action="store_true",
+                        help="Omit the hardwareInfo field.")
+    update.add_argument("--timeout", type=float, default=5.0,
+                        help="BLE read timeout when --address is used.")
+    update.add_argument("--yes", action="store_true",
+                        help="Skip the interactive network confirmation.")
+    update.set_defaults(func=cmd_update_check)
+
+    group_parser = sub.add_parser(
+        "group", parents=[common],
+        help="Scan/connect multiple watches and broadcast one command.")
+    _add_ble(group_parser)
+    group_parser.add_argument("--interval", type=float, default=5.0,
+                              help="Seconds between auto-add scans.")
+    group_parser.add_argument("--seconds", type=float, default=0.0,
+                              help="Stop after N seconds (0 = until Ctrl+C).")
+    group_parser.add_argument("--max", type=int, default=0,
+                              help="Maximum watches to keep (0 = no cap).")
+    group_parser.add_argument("--once", action="store_true",
+                              help="Scan once, connect, then exit.")
+    group_parser.add_argument("--notify", default=None,
+                              help="Broadcast this notification once.")
+    group_parser.add_argument("--title", default="Watchinese")
+    group_parser.add_argument("--type", type=_app_type, default=3)
+    group_parser.add_argument("--find", action="store_true",
+                              help="Broadcast the find-watch alert once.")
+    group_parser.add_argument("--poll", type=float, default=0.0,
+                              help="Request the 105 snapshot every N seconds.")
+    group_parser.set_defaults(func=cmd_group)
+
     tui = sub.add_parser("tui", help="Launch the interactive console.")
     tui.add_argument("--simulate", default=None, metavar="FILE",
                      help="Replay a JSONL capture instead of using BLE.")
@@ -845,6 +1299,21 @@ def build_parser() -> argparse.ArgumentParser:
     tui.add_argument("--no-animation", action="store_true")
     tui.add_argument("--plain", action="store_true",
                      help="ASCII glyphs, no animation.")
+    tui.add_argument("--lite", action="store_true",
+                     help="Zero-dependency ASCII console (stdlib only; "
+                          "Termux/Android friendly).")
+    tui.add_argument("--bridge", default=None, metavar="HOST:PORT",
+                     help="Connect the lite console to a PC bridge over TCP "
+                          "(the phone has no BLE).")
+    tui.add_argument("--bridge-token", default=None,
+                     help="Token for a non-loopback bridge listener.")
+    tui.add_argument("--many", action=argparse.BooleanOptionalAction,
+                     default=None,
+                     help="Start in multi-watch mode (--many/--no-many).")
+    tui.add_argument("--scan-interval", type=float, default=None,
+                     help="Seconds between multi-watch auto-add scans.")
+    tui.add_argument("--max-watches", type=int, default=None,
+                     help="Maximum watches to keep (0 = no cap).")
     tui.set_defaults(func=cmd_tui)
 
     return p
@@ -857,7 +1326,9 @@ def main(argv: list[str] | None = None) -> int:
         # `watchinese` with no subcommand launches the TUI (prompt.md §4.1).
         args = argparse.Namespace(simulate=None, theme=None,
                                   no_animation=False, plain=False,
-                                  config=None)
+                                  config=None, lite=False, bridge=None,
+                                  bridge_token=None, fixed_clock=False,
+                                  script=None)
         return cmd_tui(args)
 
     try:

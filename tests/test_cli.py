@@ -1,6 +1,8 @@
+import os
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -53,6 +55,51 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(self.parse(["replay", "x.jsonl"]).file, "x.jsonl")
         self.assertEqual(self.parse(["scan", "--json"]).json, True)
 
+    def test_tui_lite_flag(self):
+        args = self.parse(["tui", "--lite", "--simulate", "x.jsonl"])
+        self.assertTrue(args.lite)
+        self.assertEqual(args.simulate, "x.jsonl")
+        self.assertFalse(self.parse(["tui"]).lite)
+
+    def test_bridge_flags(self):
+        args = self.parse(["bridge", "--rules", "hooks.json",
+                           "--listen", "127.0.0.1:8765", "--allow-exec",
+                           "--allow-find", "--events", "events.jsonl",
+                           "--poll", "30", "--seconds", "10"])
+        self.assertEqual(args.rules, "hooks.json")
+        self.assertEqual(args.listen, "127.0.0.1:8765")
+        self.assertTrue(args.allow_exec and args.allow_find)
+        self.assertEqual((args.poll, args.seconds), (30.0, 10.0))
+
+    def test_bridge_replay_does_not_require_ble(self):
+        args = self.parse(["bridge", "--replay", "tests/data/connect.jsonl"])
+        self.assertEqual(args.replay, "tests/data/connect.jsonl")
+        self.assertIsNone(args.address)
+
+    def test_group_flags(self):
+        args = self.parse(["group", "--name", "AR415", "--interval", "2",
+                           "--seconds", "9", "--max", "4", "--notify", "hi",
+                           "--find", "--poll", "30", "--once"])
+        self.assertEqual(args.interval, 2.0)
+        self.assertEqual(args.seconds, 9.0)
+        self.assertEqual(args.max, 4)
+        self.assertEqual(args.notify, "hi")
+        self.assertTrue(args.find and args.once)
+        self.assertEqual(args.poll, 30.0)
+
+    def test_tui_many_flag(self):
+        self.assertTrue(self.parse(["tui", "--many"]).many)
+        self.assertFalse(self.parse(["tui", "--no-many"]).many)
+        self.assertIsNone(self.parse(["tui"]).many)
+
+    def test_update_check_flags(self):
+        args = self.parse(["update-check", "--dfu-version", "NJ-F3W-2.0.2",
+                           "--product-hex", "463357", "--lcd", "1", "--yes"])
+        self.assertEqual(args.dfu_version, "NJ-F3W-2.0.2")
+        self.assertEqual(args.product_hex, "463357")
+        self.assertEqual(args.lcd, 1)
+        self.assertTrue(args.yes)
+
 
 class SettingsBuilderTests(unittest.TestCase):
     def test_every_key_builds_a_valid_frame(self):
@@ -94,6 +141,21 @@ class SettingsBuilderTests(unittest.TestCase):
         self.assertEqual(len(rows), 4)
         self.assertEqual({row["mode"] for row in rows},
                          {"steps", "sleep", "sport", "workouts"})
+
+
+class TermuxHintTests(unittest.TestCase):
+    def test_termux_hint_points_to_the_pc_bridge(self):
+        with mock.patch.dict(os.environ, {"TERMUX_VERSION": "0.118"}):
+            hint = watchinese._ble_hint("raw message")
+        self.assertIn("no BLE API", hint)
+        self.assertIn("--bridge", hint)
+        self.assertIn("docs/12-android-tmux.md", hint)
+
+    @unittest.skipIf(Path("/system/build.prop").exists(),
+                     "running on Android")
+    def test_non_android_message_is_unchanged(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(watchinese._ble_hint("plain"), "plain")
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ Enforces the rules in .kilo/skills/watchinese/SKILL.md:
   7. no vendor APKs, decompiled output, or capture data are tracked by git
   8. .gitignore still excludes the local analysis artifacts
   9. the core package does not import Textual (the TUI is optional)
- 10. prompt.md and the console entry point exist
+ 10. the console entry point exists
 
 Run from anywhere:
     npm run check
@@ -39,7 +39,6 @@ REQUIRED_FILES = [
     "CHANGELOG.md",
     "LICENSE",
     "package.json",
-    "prompt.md",
     "requirements.txt",
     ".gitignore",
     ".gitattributes",
@@ -48,11 +47,18 @@ REQUIRED_FILES = [
     "docs/06-njy-protocol.md",
     "docs/07-maintenance-log.md",
     "docs/08-developing.md",
+    "docs/11-interface-hooks-and-pc-bridge.md",
+    "docs/12-android-tmux.md",
+    "docs/13-multi-watch.md",
     "arrowwatch/njy.py",
     "arrowwatch/fitpro.py",
     "arrowwatch/commands.py",
     "arrowwatch/decoders.py",
     "arrowwatch/session.py",
+    "arrowwatch/bridge.py",
+    "arrowwatch/cloud.py",
+    "arrowwatch/group.py",
+    "arrowwatch/probe.py",
     "arrowwatch/store.py",
     "arrowwatch/simulator.py",
     "arrowwatch/migrations/001_init.sql",
@@ -60,6 +66,8 @@ REQUIRED_FILES = [
     "arrowwatch/events.py",
     "arrowwatch/tui/app.py",
     "arrowwatch/tui/theme.py",
+    "arrowwatch/tui/lite.py",
+    "arrowwatch/tui/text.py",
     "requirements-tui.txt",
     "arrowwatch/models.py",
     "arrowwatch/safety.py",
@@ -69,6 +77,8 @@ REQUIRED_FILES = [
     "scripts/step4_njy.py",
     "scripts/step4_client.py",
     "tools/decode_hex.py",
+    "tools/probe_unknown_service.py",
+    "tools/build_phone.py",
     "tools/check_repo.py",
     "skills/watchinese/SKILL.md",
 ]

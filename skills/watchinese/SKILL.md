@@ -38,6 +38,10 @@ In this order, and only what the task needs:
 5. `CHANGELOG.md` and `docs/07-maintenance-log.md` - what already happened.
 6. `docs/09-capabilities.md` - what the app/watch can actually do, with the
    wired vs constant-only vs blocked split.
+7. `docs/11-interface-hooks-and-pc-bridge.md` - why there is no watch-app
+   runtime, touch/audio/display stream, and what the PC bridge does expose.
+8. `docs/13-multi-watch.md` - the group model, TUI keys, headless `group`
+   command, per-watch logs and adapter limits.
 
 `docs/06-njy-protocol.md` is the source of truth for wire format. If code and
 docs disagree, one of them is a bug: fix it and cite the evidence.
@@ -84,7 +88,12 @@ docs disagree, one of them is a bug: fix it and cite the evidence.
 | `arrowwatch/store.py` | SQLite store, migrations, export, prune | persistence/export |
 | `arrowwatch/migrations/` | ordered `NNN_*.sql` schema files | schema change |
 | `arrowwatch/simulator.py` | JSONL replay transport, scripted replies, `FixedClock` | offline mode |
-| `arrowwatch/tui/` | optional Textual app, widgets, themes | UI changes |
+| `arrowwatch/bridge.py` | PC event normalisation, JSON hooks, loopback control server | PC bridge/hook work |
+| `arrowwatch/group.py` | multi-watch targets, auto-scan, broadcast/fan-out | multi-watch work |
+| `arrowwatch/cloud.py` | read-only vendor DFU metadata query | firmware-check changes |
+| `arrowwatch/probe.py` | unknown-service filter | GATT probe changes |
+| `arrowwatch/tui/` | optional Textual app; `lite.py` is stdlib-only (phone/Termux); `text.py` is shared width/clip/bars | UI changes |
+| `tools/build_phone.py` | single-file zipapp build (`npm run build` -> `dist/watchinese`) | phone build/packaging |
 | `arrowwatch/safety.py` | `BLOCKED_COMMANDS`, `assert_safe_command`, redaction | any write path |
 | `arrowwatch/config.py` | `watchinese.toml` loader + safe defaults | config change |
 | `scripts/watchinese.py` | console entry point (`scan`, `info`, later TUI) | CLI surface |
@@ -98,6 +107,7 @@ docs disagree, one of them is a bug: fix it and cite the evidence.
 | `scripts/step4_client.py` | FitPro CLI | reference client |
 | `tools/decode_hex.py` | `0xCD`/`0xBC` decoder | decoding |
 | `tools/probe_gatt.py` | read-only GATT probe | inspection |
+| `tools/probe_unknown_service.py` | read-only unknown-service probe | touch/audio/display investigation |
 | `tools/raw_exchange.py` | one-shot hex write/replay | manual replay |
 | `tools/check_repo.py` | repo self-check | gates/checks |
 | `tests/` | unit tests | every code change |
@@ -147,6 +157,8 @@ npm run check
 `tools/check_repo.py` compiles, runs all tests, checks required files, verifies
 README indexes every doc, checks the changelog and maintenance log mention the
 current version, and checks for tracked artifacts. It must exit 0.
+`REQUIRED_FILES` now includes `bridge.py`, `cloud.py`, `probe.py`, `docs/11`
+and `tools/probe_unknown_service.py`; add a new load-bearing module there.
 
 ### Step 5 - document
 
@@ -156,6 +168,7 @@ Update, in the same commit:
 |---|---|
 | New/changed command or decoder | `docs/06-njy-protocol.md` + command table |
 | New discovery | `docs/00-findings.md` |
+| New bridge/hook/event | `docs/11-interface-hooks-and-pc-bridge.md` + the CLI table |
 | New script/flag | `README.md` scripts table |
 | Anything user-visible | `CHANGELOG.md` under `Unreleased` |
 | New risk | `docs/05-roadmap-and-risks.md` |
@@ -221,6 +234,7 @@ unless asked.
 | `arrowwatch/scan*` / `chipdetect` | identify against the watch, or note no hardware |
 | `scripts/connect_test.py` | one live run; confirm `RX > 0` and replies |
 | `tools/decode_hex.py` | decode one `0xBC` and one `0xCD` sample |
+| `arrowwatch/tui/lite.py` / `tools/build_phone.py` | `npm run test` + `npm run build` (runs the artifact, `capabilities --json`, a SQLite migration) |
 | docs only | `npm run check` (doc index + version checks) |
 
 ## Protocol quick facts
@@ -291,10 +305,52 @@ unless asked.
 - Textual is optional (`requirements-tui.txt`); only `arrowwatch/tui/` may
   import it. `watchinese` with no subcommand launches the TUI; `--simulate`
   runs the shell offline.
+- `watchinese tui --lite` (`arrowwatch/tui/lite.py`) is stdlib-only: no
+  Textual, curses or bleak at module scope. ASCII ANSI alt-screen, `termios`
+  (POSIX) / `msvcrt` (Windows) keys, width-aware render tested at 20x8. When
+  Textual is missing it falls back to lite only if stdin/stdout are TTYs.
+- `npm run build` (`tools/build_phone.py`) makes `dist/watchinese`, a single
+  zipapp with zero pip deps (Termux needs only `pkg install python tmux`). It
+  copies `scripts/watchinese.py` as `__main__.py` and verifies by running
+  `--version`, `capabilities --json` and `store prune` (SQLite migration from
+  the zip). Copy to `$HOME`, not `/sdcard` (noexec). Never describe it as a
+  native ELF; it needs the Python interpreter.
+- Termux/Android exposes no BLE API; `bleak` cannot work there. The phone uses
+  `--simulate FILE` or the PC bridge:
+  PC `watchinese bridge --listen 0.0.0.0:8765 --token SECRET --allow-find
+  --poll 30`; phone `tui --lite --bridge HOST:PORT --bridge-token SECRET`
+  (or `[ui] bridge`/`bridge_token` in `watchinese.toml`). The phone gets
+  events, notify/find and read-only reads; ECG start stays on the PC.
+- Bridge control `read` is limited to `bridge.READ_ONLY_COMMANDS` (60/61/62/63/
+  72/90/102/105/121/95/96/107/74/75/79/80); request 11, 200/201/202 or any
+  unverified id raises `ControlError`. Day histories export as
+  `health.*_day` events with decoded `samples`. Non-loopback `--listen`
+  requires `--token`; the token is clear text, so trusted LAN/SSH only.
+- Store migrations load via `importlib.resources` when `arrowwatch/` is not on
+  disk; keep `arrowwatch/migrations/*.sql` inside the package for the build.
 - TUI themes are class-scoped CSS blocks (`.theme-<name>`), not Textual theme
   registry entries; `--plain`/`NO_COLOR`/`TERM=dumb` force ASCII and no timers.
 - Unimplemented TUI screens must say which milestone adds them; do not render
-  an empty screen that implies a capability works.
+  an empty screen that implies a capability works. The current screens are all
+  implemented; `?` is a scrollable full reference (global keys, per-screen
+  actions, startup flags, headless commands, limits, evidence).
+- The TUI keybar is context-aware via each screen's `KEYBAR_CONTEXT`; update
+  `arrowwatch/tui/widgets/keybar.py` when adding a screen or key. `i` refreshes
+  device info with read-only 72/62/60/102 requests.
+- Multi-watch lives in `arrowwatch/group.py`: one `Session`/`EventBus` per
+  watch, keyed by lowercase address, filtered by `watch.name` plus the
+  `0xBCBC`/`000001ff` NJY fingerprint. TUI keys: `m` toggle, `d` start/stop
+  the open-ended scan, `w` select next watch. `--many` starts in that mode.
+- Multi-watch writes use `WatchGroup.broadcast()`; reads use
+  `request_all()` and return `{address: Frame|Exception}`. `common.send_packet`
+  broadcasts when `app.multi` and `app.group` are set. Never fan out a blocked
+  id: the guard raises before any target is contacted.
+- SQLite has no frame/notification source column, so the TUI persists the
+  selected watch only; in-memory logs carry `address`. Do not silently mix
+  watches in one table.
+- `watchinese group` is the headless multi-watch path (`--notify`, `--find`,
+  `--poll`, `--once`, `--json`). The lite/Termux console stays single/offline;
+  multi-watch live links are a PC/Textual feature.
 - TUI writes go through `tui/common.py::send_packet`; it checks the guard and
   the link state, and returns "not sent (no link)" rather than pretending.
 - `watchinese settings --set alarm=...` reads cmd 90 first and refuses to
@@ -316,6 +372,32 @@ unless asked.
   `CmdMergeImpl.syncData`, `commonControlRead(105)`); the reply is the combined
   steps/HR/SpO2/BP/ECG block. Whether it is fresh or a stored snapshot is
   hardware-unverified. All-day HR (`98`) is the phone-side monitoring toggle.
+- Firmware update for the NJY branch is **not** an NJY frame path:
+  `UserInfoModel.getDFUVersion` posts `cmdID 5305` with
+  `{dfuVersion, hardwareInfo=<raw>&lcd=<n>&toolVersion=<s>}` to
+  `http://api.microwear.com/api/`; `DlgInstallFota.onDownloadSuccess` gives the
+  image to `RuiYuSdkManage.dfuUpdate` (Realtek `RtkDfu`/`GattDfuAdapter`).
+  `updateFlag >= 0` means an update. Flashing/downloading stays blocked.
+- `cmd 200/201/202` are the watch-face/contact transfer: `200 [type, totalLen
+  LE32, chunkCount LE16]`, `201 [id LE16, 220 bytes]`, `202 [type]`. Type 1
+  dial, 2 contacts. The `.bin` image format is not reversed; the gate is
+  absolute.
+- The vendor "store" is a dial/face market (`DialListPresenter` ->
+  `DlgInstall`), not a generic watch-app store. `ApkResultVo`/`ApkVo` with
+  `cmdID 5504` are the Android app update. No watch-app runtime/package exists.
+- No touch-coordinate, BLE microphone or display-stream command exists. Touch
+  evidence is `TP_VERSION` (61) only; calls are classic BT; the only image path
+  is the blocked dial transfer. `cc353442`/`c551c36a` is the only unexamined
+  service. Probe it read-only; a silent run is unverified.
+- `watchinese bridge` exports confirmed events (100/106/111/92/93/94/120/105/
+  72/60/62/63/121/102/90/108/109) as JSON lines, applies JSON hooks
+  (`log/notify/webhook/exec`), and serves loopback controls (`ping/status/
+  notify/find`). `find` needs `--allow-find`; `exec` needs `--allow-exec` and is
+  shell-free. Every write goes through `bridge.safe_frame`.
+- `watchinese update-check` is metadata-only: opt-in `--yes`, no MAC, no image
+  download, no watch write; caches the raw reply under `captures/`.
+  `tools/probe_unknown_service.py` never writes; use it while touching the
+  screen or during a call.
 
 ## Failure handling
 
@@ -332,6 +414,24 @@ unless asked.
   in the log.
 - Unsure whether a byte means X: leave it unverified and add a follow-up under
   `CHANGELOG.md` -> `Unreleased -> Planned`.
+- User asks for watch apps, a custom store, touchpad, mic or secondary monitor:
+  do not invent a command. Explain the evidence in `docs/11`: the store is a
+  dial market, firmware uses Realtek DFU, and there is no touch/audio/display
+  stream. Offer the bridge or the read-only probe instead.
+- `cc353442`/`c551c36a` is silent: that run is unverified, not proof the
+  service is inert. Keep it in the unknown column until a capture shows a
+  frame or the app is shown to use it.
+- Phone says "no BLE found"/"No module named bleak": expected in Termux. Point
+  to the PC bridge (`docs/12`); do not add a fake Android BLE backend, and do
+  not recommend `pip install bleak` as a fix.
+- `--lite needs an interactive terminal`: it is being piped or run outside a
+  TTY; start it in tmux. Do not weaken the guard (scripts would hang).
+- Bridge `Connection refused` / bad token / `no watch link` / find disabled:
+  fix the PC side (`--listen 0.0.0.0:PORT`, matching `--token`, watch
+  connected, `--allow-find`), not the protocol.
+- `npm run build` verify fails: read the failing step (`--version`,
+  `capabilities`, or the zip SQLite migration). Do not ship an unverified
+  artifact or commit `dist/`.
 
 ## Do not
 
@@ -347,3 +447,12 @@ unless asked.
 - Do not reformat unrelated files in a focused change.
 - Do not bypass `arrowwatch/safety.py`; a blocked id must raise even if a UI
   bug or a replay file asks for it.
+- Do not describe the dial market as a watch-app store, or claim touch, BLE
+  microphone or display streaming without a capture that shows the frames.
+- Do not make `exec` hooks or a non-loopback bridge listener the default.
+  `exec` needs `--allow-exec`; a non-loopback `--listen` needs `--token`.
+- Do not claim BLE works in Termux, bundle Textual/bleak into the phone
+  artifact, or call the zipapp a native binary. The phone path is the bridge
+  or `--simulate`.
+- Do not add a write to the bridge control socket. `read` is read-only by
+  allowlist; notifications/find stay the only socket writes.

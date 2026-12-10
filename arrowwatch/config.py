@@ -35,6 +35,9 @@ class WatchConfig:
     write_pace_ms: int = 30
     request_timeout: float = 5.0
     auto_find_watch: bool = False   # must stay false unless the user opts in
+    multi: bool = False             # start in multi-watch mode
+    scan_interval: float = 5.0      # seconds between auto-add scans
+    max_watches: int = 0            # 0 = no cap
 
 
 @dataclass
@@ -44,6 +47,9 @@ class UiConfig:
     plain: bool = False
     fps: int = 30
     reduced_motion: bool = False
+    # Lite console on a phone: connect to a PC bridge over the LAN.
+    bridge: str | None = None
+    bridge_token: str | None = None
 
 
 @dataclass

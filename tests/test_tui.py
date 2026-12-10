@@ -70,10 +70,37 @@ class TuiTests(unittest.IsolatedAsyncioTestCase):
             await pilot.press("question_mark")
             await pilot.pause()
             self.assertIsInstance(app.screen, HelpScreen)
+            help_text = str(app.screen.query_one("#help-body", Static).content)
+            self.assertIn("GLOBAL KEYS", help_text)
+            self.assertIn("OUTSIDE THE TUI", help_text)
+            self.assertIn("update-check", help_text)
+            self.assertIn("cc353442", help_text)
+            keybar = str(app.screen.query_one("#keybar", Static).content)
+            self.assertIn("Esc back", keybar)
             await pilot.press("escape")
             await pilot.pause()
             self.assertIsInstance(app.screen, DashboardScreen)
+            self.assertIn("i info",
+                          str(app.screen.query_one("#keybar", Static).content))
+            self.assertTrue(any(b.action == "device_info"
+                                for b in WatchineseApp.BINDINGS))
             await sess.disconnect()
+
+    async def test_multi_mode_toggle_and_keybar(self):
+        app = WatchineseApp(session=None, no_animation=True, plain=True)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause(0.2)
+            self.assertFalse(app.multi)
+            await pilot.press("m")
+            await pilot.pause(0.3)
+            self.assertTrue(app.multi)
+            self.assertIsNotNone(app.group)
+            keybar = str(app.screen.query_one("#keybar", Static).content)
+            self.assertIn("single mode", keybar)
+            await pilot.press("m")
+            await pilot.pause(0.3)
+            self.assertFalse(app.multi)
+            self.assertIsNone(app.group)
 
     async def test_blocked_screen_explains_ota(self):
         app, sess = await self._app()

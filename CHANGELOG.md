@@ -11,7 +11,109 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Sleep and sport payload decoders (`cmd 79`, `75`, `81`).
 - Battery voltage decoding and device-function field mapping (`cmd 121`).
 - Real-time HR/SpO2/BP capture once the watch-side measurement trigger is mapped.
-- OTA (`cmd 200/201/202`) format analysis, read-only first.
+- Dial/contact (`cmd 200/201/202`) format analysis, read-only first.
+
+## [0.12.0] - 2026-12-10
+
+### Added
+- `arrowwatch/tui/lite.py`: stdlib-only ASCII console (`watchinese tui --lite`)
+  for Termux/Android tmux and minimal terminals. Dashboard, notifications,
+  health, inspector, replay, help and the blocked-command screen; no Textual,
+  no curses, no bleak imports at module scope. Keys use `termios` (POSIX) or
+  `msvcrt` (Windows), output is width-aware and reflows down to 20x8.
+- `arrowwatch/tui/text.py`: shared display-width `clip`/`pad`, `short` and
+  `bars` helpers; `tui/common.py` now re-exports them for the Textual screens.
+- `tools/build_phone.py` + `npm run build` / `build:phone`: build
+  `dist/watchinese`, a single-file zipapp with zero pip dependencies, and
+  verify it by running `--version`, `capabilities --json` and a real SQLite
+  migration. The demo capture is copied to `dist/connect.jsonl`.
+- Phone-to-PC bridge client in the lite console:
+  `watchinese tui --lite --bridge HOST:PORT --bridge-token TOKEN` (or
+  `[ui] bridge` / `bridge_token` in `watchinese.toml`). The phone receives live
+  events, sends notifications and find-watch, and runs read-only reads, so a
+  real watch works from Termux even though Android exposes no BLE API.
+- Bridge control protocol: read-only `read` commands (limited to
+  `bridge.READ_ONLY_COMMANDS`), plus `health.heart_rate_day`,
+  `health.spo2_day` and `health.blood_pressure_day` events with decoded
+  samples.
+- `docs/12-android-tmux.md`: Termux install, build/copy, tmux setup, the PC
+  bridge workflow ("no BLE found" explained), keys, troubleshooting and the BLE
+  limitation. `docs/11` documents the `read` control and the phone example.
+- `watchinese tui` now falls back to the lite console in an interactive
+  terminal when Textual is missing; it still refuses in non-interactive
+  shells so scripts cannot hang.
+- `arrowwatch/group.py`: multi-watch orchestration with one session/bus per
+  watch, address dedup, NJY advertisement filtering, open-ended auto-add
+  scanning, per-watch broadcast results and read fan-out.
+- TUI multi-watch mode: `m` toggles it, `d` starts/stops the continuous scan,
+  `w` selects the next watch, the dashboard lists targets, and writes/reads
+  broadcast to every ready watch. `tui --many`, `--scan-interval` and
+  `--max-watches` start it from the CLI.
+- `watchinese group`: headless multi-watch scan/connect with optional
+  `--notify`, `--find` and `--poll`, plus `--json`/`--once`.
+- `docs/13-multi-watch.md`: usage, architecture, safety and limits.
+
+### Changed
+- `arrowwatch/store.py` reads migrations from the package through
+  `importlib.resources` when `arrowwatch/` is not on disk, so the zipapp can
+  migrate SQLite.
+- `scripts/watchinese.py` only inserts the repo root into `sys.path` in the
+  source layout, so the same file works as the zipapp's `__main__.py`.
+- `tests/test_lite.py`, `tests/test_bridge.py`, `tests/test_build_phone.py` and
+  a `--lite` parser test cover rendering, keys, the offline/not-sent path,
+  simulated send, replay, the key decoder, the bridge client (including a real
+  TCP round-trip), the read-only control allowlist and the built artifact.
+
+### Notes
+- The phone build is offline-capable by necessity: Android/Termux exposes no
+  BLE API, so live `bleak` reads stay on a PC. The bridge is the supported
+  remote path; the lite console never invents a hardware result, and every
+  write still passes `safety.assert_safe_command`.
+- Bridge reads are read-only and token-protected on non-loopback listeners, but
+  the token travels in clear text: use a trusted LAN or an SSH tunnel.
+- The artifact is a zipapp (one executable file) and needs Termux's `python`
+  package. It is not a native ELF and no firmware path was added.
+- Multi-watch is offline-tested with fake sessions only. No two-watch hardware
+  run exists, so adapter connection limits and scan-while-connected behavior
+  remain unverified. SQLite persists the selected watch only because the schema
+  has no source column.
+
+## [0.11.0] - 2026-12-10
+
+### Added
+- `arrowwatch/bridge.py`: confirmed watch events (camera/find-phone buttons,
+  call control, HR/BP/SpO2/ECG, 105 snapshot, battery, device reads) become
+  stable JSON events; JSON hook rules support `log`, `notify`, `webhook` and
+  shell-free `exec`; a loopback JSON-lines control socket accepts `ping`,
+  `status`, `notify` and opt-in `find`.
+- `watchinese bridge [--listen HOST:PORT] [--rules FILE] [--replay FILE]`:
+  live or offline PC event stream and hook runner.
+- `arrowwatch/cloud.py` + `watchinese update-check`: read-only vendor firmware
+  metadata query (`cmdID 5305`) that reports `updateFlag`/`url`/`appVersion`
+  without downloading or sending anything to the watch. Opt-in only, no MAC.
+- `arrowwatch/probe.py` + `tools/probe_unknown_service.py`: read-only probe for
+  `cc353442-...` / `c551c36a-...` and other unidentified GATT services.
+- `docs/11-interface-hooks-and-pc-bridge.md`: feasibility matrix for the
+  watch-app store, touchpad, microphone and secondary-monitor ideas.
+- Expanded TUI help (`?`) into a scrollable full reference: every global key,
+  per-screen fields/buttons, startup flags, headless commands, safety and
+  limits. The bottom keybar is now context-aware, and `i` refreshes device info
+  (battery/firmware/product/config) from the dashboard.
+
+### Changed
+- Corrected the firmware-update path: for the NJY branch the app hands the
+  image to the Realtek DFU SDK (`RuiYuSdkManage`/`RtkDfu`), not to the NJY
+  `0xBC` frames. `cmd 200/201/202` are the dial/contact transfer.
+- `docs/06`, `docs/09`, `README.md`, `docs/10` and the repo skill now state
+  that the vendor "store" is a dial/face market, not a generic watch-app store,
+  and that no touch/audio/display stream exists on this branch.
+
+### Notes
+- No watch was connected; the bridge, update check and probe are covered by
+  offline unit tests. The final TUI help/keybar edits could not be re-run after
+  the sandbox execution classifier became unavailable, so run `npm run check`
+  before committing. `cmd 200/201/202`, firmware downloads and flashing remain
+  blocked. The unknown service is still unverified.
 
 ## [0.10.1] - 2026-12-10
 
