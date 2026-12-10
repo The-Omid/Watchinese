@@ -75,7 +75,14 @@ docs disagree, one of them is a bug: fix it and cite the evidence.
 
 | Path | Role | Change here when... |
 |---|---|---|
-| `arrowwatch/njy.py` | NJY codec, frames, client | protocol behavior changes || `arrowwatch/fitpro.py` | FitPro `0xCD` reference codec | FitPro-family work only |
+| `arrowwatch/njy.py` | NJY codec, frames, client | protocol behavior changes |
+| `arrowwatch/commands.py` | command registry: id, ctrl, category, capability, evidence, builder/decoder | adding/changing a command |
+| `arrowwatch/models.py` | typed dataclasses for device/health/activity/cards | new decoded record shape |
+| `arrowwatch/events.py` | typed session events (frame, decoded, health, error) | session/UI event changes |
+| `arrowwatch/safety.py` | `BLOCKED_COMMANDS`, `assert_safe_command`, redaction | any write path |
+| `arrowwatch/config.py` | `watchinese.toml` loader + safe defaults | config change |
+| `scripts/watchinese.py` | console entry point (`scan`, `info`, later TUI) | CLI surface |
+| `arrowwatch/fitpro.py` | FitPro `0xCD` reference codec | FitPro-family work only |
 | `arrowwatch/client.py` | FitPro BLE client | FitPro transport only |
 | `arrowwatch/scanner.py` | scan + GATT dump | discovery/reporting |
 | `arrowwatch/chipdetect.py` | fingerprints | new family/UUID evidence |
@@ -248,6 +255,14 @@ unless asked.
 - Feature flags can be queried from `http://api.microwear.com/` with
   `cmdID 2111` (`device` = firmware, `hardwareInfo` = raw product hex), but do
   not call it without the owner's permission and do not assume the reply.
+- `arrowwatch/commands.py::COMMANDS` is the single source of truth for command
+  metadata. Add a row there before wiring a CLI or TUI action.
+- Every write path calls `safety.assert_safe_command(cmd)`; `200/201/202` raise
+  `BlockedCommand` before the transport sees a byte. Do not add a UI-only check.
+- The core (`arrowwatch/` except `arrowwatch/tui/`) must import without
+  Textual; `tools/check_repo.py` gates module-scope Textual imports.
+- `watchinese scan` / `watchinese info` (both `--json`) are the Phase 0 CLI;
+  they never send find-watch and `info` is read-only.
 
 ## Failure handling
 
@@ -277,3 +292,5 @@ unless asked.
 - Do not bump the version without a log entry, or add a log entry without a
   version.
 - Do not reformat unrelated files in a focused change.
+- Do not bypass `arrowwatch/safety.py`; a blocked id must raise even if a UI
+  bug or a replay file asks for it.

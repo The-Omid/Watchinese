@@ -11,6 +11,8 @@ Enforces the rules in .kilo/skills/watchinese/SKILL.md:
   6. the maintenance log has an entry for the current version
   7. no vendor APKs, decompiled output, or capture data are tracked by git
   8. .gitignore still excludes the local analysis artifacts
+  9. the core package does not import Textual (the TUI is optional)
+ 10. prompt.md and the console entry point exist
 
 Run from anywhere:
     npm run check
@@ -37,6 +39,7 @@ REQUIRED_FILES = [
     "CHANGELOG.md",
     "LICENSE",
     "package.json",
+    "prompt.md",
     "requirements.txt",
     ".gitignore",
     ".gitattributes",
@@ -47,6 +50,12 @@ REQUIRED_FILES = [
     "docs/08-developing.md",
     "arrowwatch/njy.py",
     "arrowwatch/fitpro.py",
+    "arrowwatch/commands.py",
+    "arrowwatch/config.py",
+    "arrowwatch/events.py",
+    "arrowwatch/models.py",
+    "arrowwatch/safety.py",
+    "scripts/watchinese.py",
     "scripts/connect_test.py",
     "scripts/step1_identify.py",
     "scripts/step4_njy.py",
@@ -196,6 +205,24 @@ def check_ignores(result: Result) -> None:
         result.ok(".gitignore rules", f"{len(REQUIRED_IGNORES)} rules")
 
 
+def check_core_no_tui(result: Result) -> None:
+    """The core must import without Textual; only arrowwatch/tui/ may use it."""
+    core = ROOT / "arrowwatch"
+    offenders = []
+    pattern = re.compile(r"^\s*(?:from|import)\s+textual\b")
+    for path in core.rglob("*.py"):
+        rel = path.relative_to(core)
+        if rel.parts and rel.parts[0] == "tui":
+            continue
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if pattern.search(line):
+                offenders.append(f"{path.relative_to(ROOT)}:{lineno}")
+    if offenders:
+        result.fail("core is TUI-free", "textual imported in " + ", ".join(offenders[:5]))
+    else:
+        result.ok("core is TUI-free", "arrowwatch (excluding tui/)")
+
+
 def check_skill_referenced(result: Result) -> None:
     ref = "skills/watchinese/SKILL.md"
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -233,7 +260,8 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Run Watchinese repository gates.")
     p.add_argument("--quiet", action="store_true", help="Print failures only.")
     p.add_argument("-k", "--only", action="append", default=None,
-                   help="Run a subset: compile, tests, files, docs, version, git, ignores, skill.")
+                   help="Run a subset: compile, tests, files, docs, version, git, "
+                        "ignores, skill, tuifree.")
     args = p.parse_args(argv)
 
     result = Result(args.quiet)
@@ -265,6 +293,8 @@ def main(argv: list[str] | None = None) -> int:
     if want("skill"):
         check_skill_referenced(result)
         check_skill_contract(result)
+    if want("tuifree"):
+        check_core_no_tui(result)
 
     if result.failures:
         print(f"\n{len(result.failures)} gate(s) failed:")

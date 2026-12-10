@@ -21,6 +21,25 @@ Entry template:
 
 ---
 
+## 0.6.0 - 2026-12-10 - Console scaffold: registry, safety, models, config
+
+- Request: build the animated PC console from `prompt.md`, milestone by
+  milestone, starting with Phase 0 (scaffold and safety).
+- Changed: `arrowwatch/commands.py`, `arrowwatch/models.py`,
+  `arrowwatch/events.py`, `arrowwatch/safety.py`, `arrowwatch/config.py`,
+  `scripts/watchinese.py`, `tests/test_commands.py`, `tests/test_safety.py`,
+  `tests/test_config.py`, `tools/check_repo.py`, `package.json`, `README.md`,
+  `CHANGELOG.md`, `skills/watchinese/SKILL.md`, `docs/07-maintenance-log.md`.
+- Evidence: `CmdConstKt`, `CmdMergeImpl`, `ReceiveDataImpl`,
+  `AppSendCmdToDeviceWrapper` as already recorded in `docs/06` and `docs/09`;
+  registry rows carry the same citations.
+- Verified: `npm run check` (54 tests, new TUI-free core gate).
+- Hardware: none; no BLE commands were sent in this run.
+- Notes: `assert_safe_command(200/201/202)` raises `BlockedCommand` before any
+  transport. `watchinese scan`/`info` have `--json`; the TUI subcommand still
+  reports that it arrives in Phase 3. Writers and the full decoder set are
+  intentionally left for the protocol-completeness milestone.
+
 ## 0.5.0 - 2026-12-10 - Capability map from the MActive Pro APK
 
 - Request: huge investigation of the MActive Pro APK and watch abilities, with

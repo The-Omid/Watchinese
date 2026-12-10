@@ -13,6 +13,29 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Real-time HR/SpO2/BP capture once the watch-side measurement trigger is mapped.
 - OTA (`cmd 200/201/202`) format analysis, read-only first.
 
+## [0.6.0] - 2026-12-10
+
+### Added
+- Console scaffold: `arrowwatch/commands.py` (single command registry with
+  category, control, capability and evidence per row), `arrowwatch/models.py`
+  (typed device/health/activity/card records), `arrowwatch/events.py` (typed
+  session events), `arrowwatch/safety.py` (central OTA guard + redaction), and
+  `arrowwatch/config.py` (`watchinese.toml`, safe defaults).
+- `scripts/watchinese.py` with `scan` and `info`, both with `--json`; the
+  entry point imports bleak lazily and works without Textual installed.
+- `npm run watchinese`, `watchinese:scan`, `watchinese:info`.
+- `tools/check_repo.py` gates: `prompt.md` and the console entry point are
+  required, and the core package (excluding `arrowwatch/tui/`) may not import
+  Textual.
+- Tests: registry invariants, the OTA guard, redaction, and TOML config
+  parsing/refusal of `auto_find_watch`.
+
+### Notes
+- `assert_safe_command(200/201/202)` raises `BlockedCommand`; the registry
+  marks the same ids `blocked` with no builder or decoder.
+- Builders for the remaining wired writes and the full decoder set land in the
+  protocol-completeness milestone.
+
 ## [0.5.0] - 2026-12-10
 
 ### Added

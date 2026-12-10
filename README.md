@@ -75,6 +75,11 @@ python -m pip install -r requirements.txt
 ## Quick start
 
 ```powershell
+# Console client (Phase 0: scan and info, with --json)
+python scripts/watchinese.py --help
+python scripts/watchinese.py scan --json
+python scripts/watchinese.py info --name AR415
+
 # Auto-connect, handshake, notification, full packet log
 npm run connect
 npm run connect:quick        # 20 s hold
@@ -128,6 +133,9 @@ captures/gatt_*.json/.md         GATT dumps from step1_identify
 
 | npm | Direct | Purpose |
 |---|---|---|
+| `npm run watchinese` | `python scripts/watchinese.py` | Console client; `scan` and `info` today |
+| `npm run watchinese:scan` | `... scan` | List BLE devices without connecting (`--json`) |
+| `npm run watchinese:info` | `... info` | Read device/firmware/battery/config (`--json`) |
 | `npm run connect` | `python scripts/connect_test.py` | Auto-connect + handshake + notification + log |
 | `npm run connect:hold` | `... --seconds 300` | Hold the link for 5 minutes |
 | `npm run connect:interactive` | `... --interactive` | Single-key command session |
@@ -156,13 +164,19 @@ call, 3 SMS, 7 QQ, 9 WeChat, 10 WhatsApp, ...), `--json`, `--log`, and
 
 ```
 Watchinese/
-├── arrowwatch/            reusable Python package
+├── arrowwatch/            reusable Python package (stdlib + bleak, no Textual)
 │   ├── njy.py             NJY/RuiYu codec + client (AR415PRO)
+│   ├── commands.py        command registry + capability/evidence metadata
+│   ├── safety.py          OTA block list and assert_safe_command guard
+│   ├── models.py          typed dataclasses (device, health, activity, cards)
+│   ├── events.py          typed session events for the UI/store
+│   ├── config.py          watchinese.toml loader + safe defaults
 │   ├── fitpro.py          FitPro 0xCD codec (reference)
 │   ├── client.py          FitPro BLE client
 │   ├── scanner.py         scan + GATT dump
 │   └── chipdetect.py      OpenWearOTA/NJY fingerprints
 ├── scripts/               CLI entry points
+│   ├── watchinese.py      console client (scan/info now; TUI later)
 │   ├── connect_test.py
 │   ├── step1_identify.py
 │   ├── step4_njy.py
