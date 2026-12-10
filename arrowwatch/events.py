@@ -92,3 +92,42 @@ class ErrorEvent(Event):
 
 EVENT_TYPES = (Connected, Disconnected, StateChanged, FrameEvent, Decoded,
                NotificationSent, HealthPush, ErrorEvent)
+
+
+class EventBus:
+    """Tiny synchronous fan-out with a bounded history for the inspector.
+
+    The session publishes; the CLI, simulator and TUI subscribe. Callbacks must
+    not block (the TUI posts to its own message loop). A raising subscriber is
+    isolated so one bad consumer cannot stop the session.
+    """
+
+    def __init__(self, history: int = 5000) -> None:
+        self._subscribers: list = []
+        self._history: list[Event] = []
+        self._history_limit = history
+
+    def subscribe(self, callback) -> None:
+        self._subscribers.append(callback)
+
+    def unsubscribe(self, callback) -> None:
+        if callback in self._subscribers:
+            self._subscribers.remove(callback)
+
+    def publish(self, event: Event) -> Event:
+        self._history.append(event)
+        if len(self._history) > self._history_limit:
+            del self._history[:len(self._history) - self._history_limit]
+        for callback in list(self._subscribers):
+            try:
+                callback(event)
+            except Exception:
+                pass
+        return event
+
+    @property
+    def history(self) -> list[Event]:
+        return list(self._history)
+
+    def clear(self) -> None:
+        self._history.clear()

@@ -246,13 +246,29 @@ used for QR type < 10).
   and music control (`AudioCallback` dispatch) exist only in the HTSmart
   branch. Their presence in the APK does not mean the NJY watch supports them.
 
+## Toolkit coverage (Phase 1)
+
+`arrowwatch/njy.py` now builds every wired write listed above except the
+blocked transfer paths, and `arrowwatch/decoders.py` decodes `11`, `60-63`,
+`72`, `74-75`, `79-81`, `90-98`, `100`, `102`, `105-109`, `111`, `120-122`.
+Exact frames and offsets are in `docs/06` §11 and locked by
+`tests/test_builders.py` / `tests/test_decoders.py`.
+
+Two caveats from the decompiled code:
+
+- The app's small boolean/position builders write a one-byte payload, but the
+  hardware-confirmed cmd 29 and cmd 103 frames use two bytes. Those captures
+  are the toolkit's source of truth.
+- Sleep (`79`) and workout (`80`) timestamps have a hard-coded 28800 s (UTC+8)
+  subtraction in the app, and the sleep stage aggregation is internally
+  inconsistent. The decoders expose the raw stage list and mark the layout
+  best-effort until a live capture confirms it.
+
 ## Next useful work
 
 1. Decode the full `cmd 121` reply; it is the firmware's own capability bitmap.
-2. Add decoders for `79` sleep, `74` hourly steps, `75` sport history,
-   `80` workout records, and `105` combined live data. For `75`, try
-   `njy.read(CMD_HISTORY_SPORT)` (`BC 4B 01 01 00 00`); the app's stub omitted
-   the checksum.
+2. Hardware-verify the `74`/`75`/`79`/`80`/`105` decoders with one real
+   capture each; correct any offset that disagrees.
 3. Capture one real-time HR/SpO2/BP session to confirm the app records every
    push and to see whether the watch also sends `92/93/94` on demand.
 4. Leave `200/201/202` blocked until the dial/contact type field and failure

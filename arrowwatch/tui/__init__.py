@@ -1,0 +1,1 @@
+"""Optional Textual UI. Import this package only from the console entry point."""

@@ -21,6 +21,94 @@ Entry template:
 
 ---
 
+## 0.10.0 - 2026-12-10 - Data screens, inspector and headless CLI
+
+- Request: complete the remaining console milestones - core screens
+  (notifications/health/activity), settings and cards, inspector/export/replay,
+  and the full headless CLI surface from `prompt.md` §4.1.
+- Changed: `arrowwatch/tui/app.py`, `arrowwatch/tui/screens.py`,
+  `arrowwatch/tui/common.py`, `scripts/watchinese.py`, `tests/test_cli.py`,
+  `docs/10-console.md`, `README.md`, `.gitignore`, `package.json`,
+  `CHANGELOG.md`, `skills/watchinese/SKILL.md`,
+  `docs/07-maintenance-log.md`.
+- Evidence: layouts from `docs/06` §11 and `docs/09`; the TUI writes through
+  `tui/common.send_packet` -> `Session.write_frame` -> `assert_safe_command`.
+- Verified: `npm run check` (146 tests, 12 gates); TUI screens mount at 80x24
+  and 120x40, offline sends report "not sent", and the CLI parser/settings
+  tests pass.
+- Hardware: none; no live run, so the Phase 7 checklist stays unchecked.
+- Notes: `settings --set alarm=...` reads the current alarms first and refuses
+  to overwrite them if the read fails. `capabilities --fetch` requires `--yes`
+  or an interactive confirmation, never sends the MAC, caches the raw reply,
+  and labels it unverified. Unimplemented capability rows still have no UI
+  send path.
+
+## 0.9.0 - 2026-12-10 - TUI shell
+
+- Request: implement Phase 3 of `prompt.md` - Textual shell, theme, status
+  bar, keybar, command palette, help, transitions, `--no-animation`, `--plain`.
+- Changed: `arrowwatch/tui/app.py`, `arrowwatch/tui/theme.py`,
+  `arrowwatch/tui/widgets/status_bar.py`, `arrowwatch/tui/widgets/keybar.py`,
+  `arrowwatch/tui/__init__.py`, `arrowwatch/tui/widgets/__init__.py`,
+  `requirements-tui.txt`, `tests/test_tui.py`, `tests/data/connect.jsonl`,
+  `scripts/watchinese.py`, `docs/10-console.md`, `README.md`, `package.json`,
+  `tools/check_repo.py`, `CHANGELOG.md`, `skills/watchinese/SKILL.md`,
+  `docs/07-maintenance-log.md`.
+- Evidence: Textual stable APIs (`App`, `Screen`, `Static`, `Binding`,
+  `run_test`); themes are class-scoped CSS so they do not depend on the
+  Textual theme registry; data screens are explicitly deferred.
+- Verified: `npm run check` (146 tests, 12 gates). Textual 8.2.8 was installed
+  and the headless TUI tests pass at 80x24 and 120x40.
+- Hardware: none.
+- Notes: `watchinese` with no subcommand now launches the TUI. Unimplemented
+  screens notify which milestone adds them; no fake screen or capability is
+  shown. `NO_COLOR`/`TERM=dumb` force plain + reduced motion.
+
+## 0.8.0 - 2026-12-10 - Session, store and offline simulator
+
+- Request: implement Phase 2 of `prompt.md` - connection state machine, write
+  queue, SQLite store, JSONL replay and scripted responses.
+- Changed: `arrowwatch/session.py`, `arrowwatch/store.py`,
+  `arrowwatch/simulator.py`, `arrowwatch/migrations/001_init.sql`,
+  `arrowwatch/events.py`, `scripts/watchinese.py`, `docs/10-console.md`,
+  `tests/test_session.py`, `tests/test_store.py`, `tests/test_simulator.py`,
+  `tests/data/connect.jsonl`, `.gitignore`, `README.md`, `package.json`,
+  `tools/check_repo.py`, `CHANGELOG.md`, `skills/watchinese/SKILL.md`,
+  `docs/07-maintenance-log.md`.
+- Evidence: state machine and handshake order from `ConnectManager`;
+  `ReceiveDataImpl` for the decoded pushes; the store schema follows
+  `prompt.md` §5.5. Replay is synthetic, no hardware.
+- Verified: `npm run check` (146 tests, 12 gates).
+- Hardware: none; `watchinese replay tests/data/connect.jsonl` runs with no
+  adapter.
+- Notes: every write goes through `assert_safe_command` inside
+  `Session.write_frame`. Reconnect drops queued writes; it never re-sends
+  notifications, alarms, find, QR, or camera commands. CSV/JSON exports redact
+  notification text unless `include_content=True`.
+
+## 0.7.0 - 2026-12-10 - Protocol completeness: builders and decoders
+
+- Request: implement Phase 1 of `prompt.md` - every wired builder/decoder with
+  a doc citation and a real-byte test.
+- Changed: `arrowwatch/njy.py`, `arrowwatch/decoders.py`,
+  `arrowwatch/commands.py`, `tests/test_builders.py`, `tests/test_decoders.py`,
+  `docs/06-njy-protocol.md`, `docs/09-capabilities.md`, `tools/check_repo.py`,
+  `package.json`, `CHANGELOG.md`, `skills/watchinese/SKILL.md`,
+  `docs/07-maintenance-log.md`.
+- Evidence: `CmdMergeImpl` (`setUnitFormat`, `setHourFormat`, `setLanguage`,
+  `setTargetSteps`, `handScreenOn`, `noDisturb`, `setCommonNotify`,
+  `setAlarmClock(List)`, `setSynsHeat`, `setRealWeather`, `pushQRCode`,
+  `setFemaleHealthCmd`, `handUpPhone`, `setTakePhoto`, `unbind`) and
+  `ReceiveDataImpl` cases 72, 74, 75, 79, 80, 81, 90, 92-96, 102, 105, 107,
+  108/109, 111, 120-122.
+- Verified: `npm run check` (146 tests, 12 gates).
+- Hardware: none; offsets are from the decompiled APK, not a live capture.
+- Notes: the app's one-byte boolean/position builders conflict with the
+  hardware-confirmed cmd 29/103 frames; the captured two-byte forms win. Sleep
+  and workout decoders are best-effort because the app subtracts a hard-coded
+  28800 s and its sleep aggregation is inconsistent (documented in `docs/06`
+  §11). No `200/201/202` builder exists.
+
 ## 0.6.0 - 2026-12-10 - Console scaffold: registry, safety, models, config
 
 - Request: build the animated PC console from `prompt.md`, milestone by

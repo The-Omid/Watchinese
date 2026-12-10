@@ -13,6 +13,116 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Real-time HR/SpO2/BP capture once the watch-side measurement trigger is mapped.
 - OTA (`cmd 200/201/202`) format analysis, read-only first.
 
+## [0.10.0] - 2026-12-10
+
+### Added
+- Boot splash (skipped with `--no-animation`), a handshake result summary on
+  the dashboard, and the exact find-watch frame hex in the toast.
+- TUI data screens: notifications composer with byte counter/frame preview and
+  session history; health live/Today/ECG views; activity steps/sleep/sport/
+  workouts; settings (time, units, 12/24h, temp, language, step goal, wrist,
+  DND, reminders, all-day HR, four alarm slots); cards (QR/receipt, weather,
+  women's health); protocol inspector with filter/export/safe replay; replay
+  screen that publishes decoded frames onto the real event bus.
+- Headless CLI: `notify`, `health`, `activity` (`--csv`), `settings`
+  (`--show`/`--set KEY=VALUE`), `cards qr|weather|women`, `find`, `inspect`,
+  `store prune`, and `capabilities` (local registry by default; `--fetch` is
+  an explicit, confirmed vendor POST that never sends the watch address).
+- TUI persistence: frames and sent notifications go to `watchinese.db` when a
+  store is open; exports redact notification text unless opted in.
+- `tests/test_cli.py`: parser coverage, settings-frame golden checks, alarm
+  parsing and activity flattening.
+
+### Changed
+- Settings `alarm=` reads the watch's current four slots and updates only the
+  requested slot; it refuses to write if the current slots cannot be read.
+- `watchinese.db*` is gitignored; `captures/` remains the only generated
+  output directory.
+
+### Notes
+- No watch was attached in this run. The TUI headless tests skip when Textual
+  is absent; the screens are not hardware-validated. Sleep/workout offsets
+  remain best-effort until Phase 7.
+
+## [0.9.0] - 2026-12-10
+
+### Added
+- Optional Textual console (`requirements-tui.txt`, `arrowwatch/tui/`): shell
+  with an always-visible status bar (link, watch, battery meter, firmware,
+  TX/RX, clock, SAFE/SIMULATED badge), keybar, dashboard, help, blocked screen,
+  Textual command palette (`Ctrl+P`), and four themes (`watchinese-neon`,
+  `watchinese-dark`, `watchinese-light`, `mono`).
+- `watchinese tui [--simulate FILE] [--theme NAME] [--no-animation] [--plain]`;
+  `watchinese` with no subcommand now launches the TUI.
+- Reduced motion via `--no-animation`, `--plain`, `NO_COLOR` and `TERM=dumb`;
+  ASCII glyphs in plain mode.
+- `python scripts/watchinese.py tui --simulate tests/data/connect.jsonl` runs
+  the handshake offline through `ReplayTransport`.
+- `tests/test_tui.py`: theme CSS checks always run; headless `App.run_test()`
+  tests skip cleanly when Textual is not installed.
+
+### Changed
+- `requirements-tui.txt` documents Textual as the only optional dependency;
+  `arrowwatch/` outside `tui/` still imports without it (gate enforced).
+- `tests/data/connect.jsonl` now also answers the config (`102`) and sleep
+  (`79`) handshake steps.
+
+## [0.8.0] - 2026-12-10
+
+### Added
+- `arrowwatch/session.py`: `DISCONNECTED -> CONNECTING -> SUBSCRIBING ->
+  HANDSHAKING -> READY` with `DEGRADED`/`RECONNECTING`/`CLOSING`, a single
+  write queue with pacing, per-request timeouts, event-bus publication,
+  handshake step results, and a `BleTransport`. Link loss drops queued writes
+  so notifications/alarms/find are never replayed automatically.
+- `arrowwatch/store.py` + `arrowwatch/migrations/001_init.sql`: SQLite schema
+  (`frames`, `health`, `sleep`, `steps`, `workouts`, `notifications`,
+  `settings`, `schema_version`), inserts, settings, JSON/CSV export with
+  redaction, and `prune`.
+- `arrowwatch/simulator.py`: JSONL capture loader/writer, `ReplayTransport`
+  with scripted responses, `replay_events()`, and `FixedClock`.
+- `watchinese replay FILE [--json]`; `tests/data/connect.jsonl` is a tiny
+  synthetic capture for offline checks.
+- Tests: session state/handshake/timeout/blocked/reconnect, store schema and
+  exports, simulator determinism and scripted handshake.
+- `docs/10-console.md`: architecture, state machine, store and simulator.
+
+### Changed
+- `check_repo.py` allows small synthetic `tests/data/*.jsonl` captures and
+  requires the session/store/simulator/migration files.
+- `.gitignore` exempts `tests/data/*.jsonl` (generated captures stay ignored).
+
+## [0.7.0] - 2026-12-10
+
+### Added
+- `arrowwatch/decoders.py`: pure decoders for notifications, versions, battery
+  voltage/status, live HR/BP/SpO2/ECG, the 48-slot day histories, hourly steps
+  (`74`), seven-day sport (`75`), sleep (`79`), workouts (`80`), live sport
+  (`81`), combined live data (`105`), device config (`102`), alarms (`90`),
+  QR acks, watch MAC (`122`) and the two mapped `121` bytes.
+- Wire builders in `arrowwatch/njy.py`: units (`66`), time mode (`68`), temp
+  unit (`69`), language (`70`), step goal (`73`), raise wrist (`84`), DND
+  (`85`), reminders (`86/87`), four-slot alarms (`90`), all-day flag (`98`),
+  weather (`83`), QR/receipt cards (`108/109`), women's health (`110`),
+  phone control (`111`), camera (`100`) and unbind (`112`).
+- `tests/test_builders.py`: golden frames for every new builder (including the
+  documented find/ECG/phone-type frames).
+- `tests/test_decoders.py`: golden decoded dicts with decompiled offsets.
+
+### Changed
+- `njy.decode` now delegates to `arrowwatch/decoders.py`; `_day_samples` stays
+  as a compatibility wrapper.
+- Cmd 107 samples are stored only when **both** diastolic and systolic are
+  non-zero, matching `ReceiveDataImpl` case 107.
+- `docs/06` §11 records every builder payload and decoder offset; `docs/09`
+  records the Phase 1 coverage and the two hardware caveats.
+
+### Notes
+- Sleep/workout timestamps include the app's hard-coded 28800 s (UTC+8)
+  subtraction and have not been checked against a live capture.
+- Commands `200/201/202` still have no builder; the registry marks them
+  `blocked` and `safety.assert_safe_command` rejects them.
+
 ## [0.6.0] - 2026-12-10
 
 ### Added

@@ -77,8 +77,14 @@ docs disagree, one of them is a bug: fix it and cite the evidence.
 |---|---|---|
 | `arrowwatch/njy.py` | NJY codec, frames, client | protocol behavior changes |
 | `arrowwatch/commands.py` | command registry: id, ctrl, category, capability, evidence, builder/decoder | adding/changing a command |
+| `arrowwatch/decoders.py` | pure incoming-frame decoders (all offsets) | decoding a reply/push |
 | `arrowwatch/models.py` | typed dataclasses for device/health/activity/cards | new decoded record shape |
-| `arrowwatch/events.py` | typed session events (frame, decoded, health, error) | session/UI event changes |
+| `arrowwatch/events.py` | typed session events + `EventBus` | session/UI event changes |
+| `arrowwatch/session.py` | state machine, one write queue, requests, reconnect, `BleTransport` | transport/state changes |
+| `arrowwatch/store.py` | SQLite store, migrations, export, prune | persistence/export |
+| `arrowwatch/migrations/` | ordered `NNN_*.sql` schema files | schema change |
+| `arrowwatch/simulator.py` | JSONL replay transport, scripted replies, `FixedClock` | offline mode |
+| `arrowwatch/tui/` | optional Textual app, widgets, themes | UI changes |
 | `arrowwatch/safety.py` | `BLOCKED_COMMANDS`, `assert_safe_command`, redaction | any write path |
 | `arrowwatch/config.py` | `watchinese.toml` loader + safe defaults | config change |
 | `scripts/watchinese.py` | console entry point (`scan`, `info`, later TUI) | CLI surface |
@@ -263,6 +269,42 @@ unless asked.
   Textual; `tools/check_repo.py` gates module-scope Textual imports.
 - `watchinese scan` / `watchinese info` (both `--json`) are the Phase 0 CLI;
   they never send find-watch and `info` is read-only.
+- Builders live in `njy.py`, decoders in `decoders.py`; `docs/06` §11 is the
+  offset table and `tests/test_builders.py` / `tests/test_decoders.py` hold
+  the golden bytes. Change both a builder and its golden test together.
+- Cmd 105 steps are a clean LE32 at payload `[0:4]`; the app's parser
+  duplicates byte 6 and is wrong.
+- Cmd 107 stores a day BP pair only when **both** diastolic and systolic are
+  non-zero; pair order stays `[diastolic, systolic]`.
+- Cmd 75 needs a 121-byte raw frame (116-byte payload); length-1 means no data.
+  Sleep/workout times subtract a hard-coded 28800 s (UTC+8) in the app.
+- Small boolean/position builders (66/68/69/70) actually emit a one-byte
+  payload, but the captured cmd 29/103 frames use two bytes; the capture wins.
+- All writes go through `Session.write_frame`, which calls
+  `assert_safe_command` before queueing; do not call a transport directly.
+- On link loss the session drops queued writes and does not replay
+  notifications/alarms/find/QR/camera. `reconnect()` only re-runs the
+  handshake (time, 62, 60, 102, 103, 79).
+- `watchinese replay FILE` and `ReplayTransport` use the real assembler and
+  decoders; `tests/data/*.jsonl` is the only tracked capture type (small,
+  synthetic). SQLite exports redact notification text by default.
+- Textual is optional (`requirements-tui.txt`); only `arrowwatch/tui/` may
+  import it. `watchinese` with no subcommand launches the TUI; `--simulate`
+  runs the shell offline.
+- TUI themes are class-scoped CSS blocks (`.theme-<name>`), not Textual theme
+  registry entries; `--plain`/`NO_COLOR`/`TERM=dumb` force ASCII and no timers.
+- Unimplemented TUI screens must say which milestone adds them; do not render
+  an empty screen that implies a capability works.
+- TUI writes go through `tui/common.py::send_packet`; it checks the guard and
+  the link state, and returns "not sent (no link)" rather than pretending.
+- `watchinese settings --set alarm=...` reads cmd 90 first and refuses to
+  overwrite the other slots if the read fails. Do not build a partial alarm
+  frame that silently clears slots.
+- `watchinese capabilities --fetch` is the only network path: explicit
+  `--yes`/confirmation, no MAC, cached raw reply, labelled unverified.
+- Headless CLI: `notify`, `health`, `activity`, `settings`, `cards`, `find`,
+  `inspect`, `store prune`, `capabilities`; all support `--json`, activity
+  also `--csv`.
 
 ## Failure handling
 

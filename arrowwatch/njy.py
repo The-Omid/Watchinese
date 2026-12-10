@@ -104,13 +104,35 @@ CMD_OTA_DATA = 201
 CMD_OTA_END = 202
 
 COMMAND_NAMES = {
-    CMD_FIND_WATCH: "find_watch", CMD_NOTIFICATION: "notification", CMD_MESSAGE_REPLY: "measure",
-    CMD_PRODUCT_ID: "product_id", CMD_FIRMWARE: "firmware", CMD_DATETIME: "datetime",
-    CMD_BATTERY: "battery", CMD_SLEEP_DATA: "sleep", CMD_HR: "heart_rate",
+    CMD_FIND_WATCH: "find_watch", CMD_NOTIFICATION: "notification",
+    CMD_MESSAGE_REPLY: "measure", CMD_PRODUCT_ID: "product_id",
+    CMD_TP_VERSION: "tp_version", CMD_FIRMWARE: "firmware",
+    CMD_UI_VERSION: "ui_version", CMD_GSENSOR: "gsensor",
+    CMD_USER_INFO: "user_info", CMD_UNIT_SYSTEM: "unit_system",
+    CMD_DATETIME: "datetime", CMD_TIME_MODE: "time_mode",
+    CMD_TEMP_UNIT: "temp_unit", CMD_LANGUAGE: "language",
+    CMD_TIME_STYLE: "time_style", CMD_BATTERY: "battery",
+    CMD_TARGET_STEP: "target_step", CMD_HOUR_STEP: "hour_step",
+    CMD_HISTORY_SPORT: "history_sport", CMD_NOTIFICATIONS: "notifications_enable",
+    CMD_DISPLAY_TIME: "display_time", CMD_SLEEP_DATA: "sleep",
+    CMD_SPORT_RECORD: "sport_record", CMD_SPORT_DATA: "sport_data",
+    CMD_WEATHER: "weather", CMD_WEATHER_FORECAST: "weather_today",
+    CMD_RAISE_WRIST: "raise_wrist", CMD_DISTURB: "disturb",
+    CMD_LONG_SIT: "long_sit", CMD_DRINK_WATER: "drink_water",
+    CMD_WASH_HAND: "wash_hand", CMD_SCHEDULE: "schedule", CMD_ALARM: "alarm",
+    CMD_TEMP: "temperature", CMD_HR: "heart_rate",
     CMD_BP: "blood_pressure", CMD_SPO2: "spo2", CMD_HR_DAY: "heart_rate_day",
-    CMD_SPO2_DAY: "spo2_day", CMD_HR_BP_SPO2: "hr_bp_spo2", CMD_BP_DAY: "blood_pressure_day",
-    CMD_ALL_DAY_FLAG: "all_day_flag", CMD_UNBIND: "unbind", CMD_HR_ECG: "hr_ecg",
-    CMD_OTA_START: "ota_start", CMD_OTA_DATA: "ota_data", CMD_OTA_END: "ota_end",
+    CMD_SPO2_DAY: "spo2_day", CMD_TEMP_DAY: "temp_day",
+    CMD_ALL_DAY_FLAG: "all_day_flag", CMD_HR_BP_SPO2: "hr_bp_spo2",
+    CMD_TAKE_PHOTO: "take_photo", CMD_CTRL_MUSIC: "ctrl_music",
+    CMD_BAND_CONFIG: "band_config", CMD_PHONE_SYSTEM: "phone_system",
+    CMD_SYNC_REQUEST: "sync_request", CMD_FIND_PHONE: "find_phone",
+    CMD_BP_DAY: "blood_pressure_day", CMD_QRCODE: "qrcode",
+    CMD_RECEIPT_CODE: "receipt_code", CMD_WOMEN_HEALTH: "women_health",
+    CMD_PHONE_CTRL: "phone_ctrl", CMD_UNBIND: "unbind",
+    CMD_HR_ECG: "hr_ecg", CMD_DEVICE_FUN: "device_fun",
+    CMD_WATCH_CALL: "watch_call", CMD_OTA_START: "ota_start",
+    CMD_OTA_DATA: "ota_data", CMD_OTA_END: "ota_end",
 }
 
 ECG_STATUS = {0: "sample", 1: "not_worn", 2: "result", 3: "ended"}
@@ -264,6 +286,166 @@ def make_find_watch(on: bool = True) -> bytes:
     return build(CMD_FIND_WATCH, bytes([1 if on else 0, 1 if on else 0]), CTRL_WRITE)
 
 
+def _byte(value: int, name: str) -> int:
+    if not 0 <= value <= 255:
+        raise ValueError(f"{name} must fit in a byte, got {value}")
+    return value
+
+
+def _clock(value: int, name: str, maximum: int) -> int:
+    if not 0 <= value <= maximum:
+        raise ValueError(f"{name} must be 0..{maximum}, got {value}")
+    return value
+
+
+def make_unit_system(metric: bool = True) -> bytes:
+    """Cmd 66: payload ``[!metric]`` (CmdMergeImpl.setUnitFormat)."""
+    return build(CMD_UNIT_SYSTEM, bytes([0 if metric else 1]), CTRL_WRITE)
+
+
+def make_time_mode(is_24h: bool = True) -> bytes:
+    """Cmd 68: payload ``[!is24]`` (CmdMergeImpl.setHourFormat)."""
+    return build(CMD_TIME_MODE, bytes([0 if is_24h else 1]), CTRL_WRITE)
+
+
+def make_temp_unit(celsius: bool = True) -> bytes:
+    """Cmd 69: the app reuses setHourFormat; payload ``[!celsius]``."""
+    return build(CMD_TEMP_UNIT, bytes([0 if celsius else 1]), CTRL_WRITE)
+
+
+def make_language(position: int) -> bytes:
+    """Cmd 70: payload ``[languageId]`` (CmdMergeImpl.setLanguage)."""
+    return build(CMD_LANGUAGE, bytes([_byte(position, "language position")]), CTRL_WRITE)
+
+
+def make_target_steps(steps: int) -> bytes:
+    """Cmd 73: four-byte little-endian step goal (setTargetSteps)."""
+    if steps < 0:
+        raise ValueError("step goal must be positive")
+    return build(CMD_TARGET_STEP, struct.pack("<I", steps), CTRL_WRITE)
+
+
+def make_raise_wrist(on: bool = True) -> bytes:
+    """Cmd 84: ``[on, 0, 0, 0, 0]`` (CmdMergeImpl.handScreenOn)."""
+    return build(CMD_RAISE_WRIST, bytes([1 if on else 0, 0, 0, 0, 0]), CTRL_WRITE)
+
+
+def make_disturb(on: bool = True) -> bytes:
+    """Cmd 85: the app hard-codes a 12:00-13:30 window (noDisturb)."""
+    return build(CMD_DISTURB, bytes([1 if on else 0, 12, 0, 13, 30]), CTRL_WRITE)
+
+
+def make_reminder(command: int, enabled: bool, interval_min: int,
+                  start_hour: int, start_minute: int,
+                  end_hour: int, end_minute: int) -> bytes:
+    """Cmd 86 (sedentary) / 87 (drink water): six-byte window (setCommonNotify).
+
+    The app uses 5-minute interval steps for NJY; the receiver does not parse
+    the window back, so this is a write-only setting.
+    """
+    payload = bytes([
+        1 if enabled else 0,
+        _byte(interval_min, "interval"),
+        _clock(start_hour, "start hour", 23),
+        _clock(start_minute, "start minute", 59),
+        _clock(end_hour, "end hour", 23),
+        _clock(end_minute, "end minute", 59),
+    ])
+    return build(command, payload, CTRL_WRITE)
+
+
+def make_alarms(alarms: Iterable[object]) -> bytes:
+    """Cmd 90: one frame, leading ``0xFF`` and four 5-byte slots.
+
+    Each slot is ``[enabled, type, cycle, hour, minute]``; ``type`` 1 is a
+    one-off and 3 weekly (CmdMergeImpl.setAlarmClock(List)). ``alarms`` items
+    may be mappings or objects with those attributes. The truthiness of
+    ``enabled`` wins over the app's delete flag.
+    """
+    slots = []
+    for alarm in list(alarms)[:4]:
+        get = (alarm.get if isinstance(alarm, dict) else lambda k: getattr(alarm, k))
+        enabled = get("enabled")
+        alarm_type = get("alarm_type") if not isinstance(alarm, dict) else get("type", 1)
+        slots.append(bytes([
+            1 if enabled else 0,
+            _byte(int(alarm_type), "alarm type"),
+            _byte(int(get("cycle")), "alarm cycle"),
+            _clock(int(get("hour")), "alarm hour", 23),
+            _clock(int(get("minute")), "alarm minute", 59),
+        ]))
+    while len(slots) < 4:
+        slots.append(bytes(5))
+    payload = b"\xff" + b"".join(slots)
+    return build(CMD_ALARM, payload, CTRL_WRITE)
+
+
+def make_all_day_flag(enabled: bool = True) -> bytes:
+    """Cmd 98: ``[1, status]``; the interval entity is ignored (setSynsHeat)."""
+    return build(CMD_ALL_DAY_FLAG, bytes([1, 1 if enabled else 0]), CTRL_WRITE)
+
+
+def make_qr_card(qr_type: int, content: str) -> bytes:
+    """Cmd 108/109: ``[type, UTF-8 content]``, capped at 230 content bytes.
+
+    Types below 10 use cmd 108; at 10 and above the app subtracts 10 and uses
+    cmd 109 (CmdMergeImpl.pushQRCode).
+    """
+    data = content.encode("utf-8")
+    if len(data) > 230:
+        raise ValueError(f"QR content is {len(data)} bytes; the app caps it at 230")
+    if qr_type < 10:
+        cmd, wire_type = CMD_QRCODE, qr_type
+    else:
+        cmd, wire_type = CMD_RECEIPT_CODE, qr_type - 10
+    return build(cmd, bytes([_byte(wire_type, "QR type")]) + data, CTRL_WRITE)
+
+
+def make_women_health(mode: int, advance: int, cycle: int, duration: int,
+                      end_day: int, enabled: bool, remind_seconds: int,
+                      *, offset_seconds: int | None = None) -> bytes:
+    """Cmd 110: 14-byte payload (CmdMergeImpl.setFemaleHealthCmd).
+
+    ``end_day`` is Unix seconds; the app adds the local UTC offset before
+    packing it (the same offset convention as setTime).
+    """
+    if offset_seconds is None:
+        now = datetime.now().astimezone()
+        offset_seconds = int(now.utcoffset().total_seconds()) if now.utcoffset() else 0
+    adjusted = int(end_day) + int(offset_seconds)
+    payload = bytes([
+        _byte(mode, "mode"),
+        1,
+        _byte(advance, "advance"),
+        1 if enabled else 0,
+        _byte(duration, "duration"),
+        _byte(cycle, "cycle"),
+    ]) + struct.pack("<I", adjusted & 0xFFFFFFFF) \
+       + struct.pack("<I", int(remind_seconds) & 0xFFFFFFFF)
+    return build(CMD_WOMEN_HEALTH, payload, CTRL_WRITE)
+
+
+def make_weather(weather_type: int, temp_c: int) -> bytes:
+    """Cmd 83: ``[type, temp]`` for today only (setRealWeather); no forecast."""
+    return build(CMD_WEATHER_FORECAST, bytes([_byte(weather_type, "weather type"),
+                                              temp_c & 0xFF]), CTRL_WRITE)
+
+
+def make_phone_control(answer: bool) -> bytes:
+    """Cmd 111: ``1`` answers, ``0`` hangs up (CmdMergeImpl.handUpPhone)."""
+    return build(CMD_PHONE_CTRL, bytes([1 if answer else 0]), CTRL_WRITE)
+
+
+def make_take_photo(open_camera: bool) -> bytes:
+    """Cmd 100: ``2`` opens the phone camera, ``0`` closes it (setTakePhoto)."""
+    return build(CMD_TAKE_PHOTO, bytes([2 if open_camera else 0]), CTRL_WRITE)
+
+
+def make_unbind() -> bytes:
+    """Cmd 112: ``[1]`` clears the pairing (CmdMergeImpl.unbind)."""
+    return build(CMD_UNBIND, b"\x01", CTRL_WRITE)
+
+
 # --- decoders -------------------------------------------------------------
 
 def _ascii(data: bytes) -> str:
@@ -271,63 +453,17 @@ def _ascii(data: bytes) -> str:
 
 
 def decode(frame: Frame, now: datetime | None = None) -> dict:
-    base = {"type": frame.name, "command": frame.command, "control": frame.control,
-            "payload_hex": frame.payload.hex(), "checksum_ok": frame.checksum_ok}
-    p = frame.payload
-    if frame.command in (CMD_FIRMWARE, CMD_PRODUCT_ID, CMD_TP_VERSION, CMD_UI_VERSION):
-        base["text"] = _ascii(p)
-    elif frame.command == CMD_BATTERY:
-        base["battery"] = p[0] if p else None
-        base["raw_tail"] = p[1:].hex()
-    elif frame.command == CMD_NOTIFICATION and len(p) >= 3:
-        title_len = p[1] + 2
-        content_len = p[2]
-        title = p[3:3 + title_len]
-        content = p[3 + title_len:3 + title_len + content_len]
-        base["msg_id"] = p[0]
-        base["title"] = title.decode("utf-8", "replace")
-        base["content"] = content.decode("utf-8", "replace")
-    elif frame.command == CMD_HR and p:
-        base["heart_rate"] = p[0]
-    elif frame.command == CMD_BP and len(p) >= 2:
-        base["systolic"] = p[0]
-        base["diastolic"] = p[1]
-    elif frame.command == CMD_SPO2 and p:
-        base["spo2"] = p[0]
-    elif frame.command == CMD_HR_ECG and len(p) >= 2:
-        base["ecg_status"] = ECG_STATUS.get(p[0], p[0])
-        base["ecg_value"] = p[1]
-    elif frame.command in (CMD_HR_DAY, CMD_SPO2_DAY, CMD_BP_DAY):
-        base["samples"] = _day_samples(frame.command, p, now)
-    elif frame.command == CMD_SLEEP_DATA:
-        base["raw_len"] = len(p)
-    return base
+    """Decode one frame. The offset logic lives in ``arrowwatch.decoders``."""
+    from . import decoders
+
+    return decoders.decode_frame(frame, now)
 
 
 def _day_samples(command: int, payload: bytes, now: datetime | None = None) -> list[dict]:
-    """48 half-hour slots starting at local midnight (30-min history buffers)."""
-    now = now or datetime.now().astimezone()
-    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-    out = []
-    if command == CMD_BP_DAY:
-        # ReceiveDataImpl case 107 reads the pair as [diastolic, systolic],
-        # unlike live cmd 93 which is [systolic, diastolic].
-        for i in range(0, min(len(payload) // 2, 48)):
-            dia, sys_ = payload[2 * i], payload[2 * i + 1]
-            if sys_ or dia:
-                out.append({"index": i, "time": _slot_time(midnight, i),
-                            "systolic": sys_, "diastolic": dia})
-    else:
-        for i, value in enumerate(payload[:48]):
-            if value:
-                key = "heart_rate" if command == CMD_HR_DAY else "spo2"
-                out.append({"index": i, "time": _slot_time(midnight, i), key: value})
-    return out
+    """Backward-compatible wrapper around :func:`decoders.day_samples`."""
+    from . import decoders
 
-
-def _slot_time(midnight: float, index: int) -> str:
-    dt = datetime.fromtimestamp(midnight + index * 1800)
-    return dt.strftime("%H:%M")
+    return decoders.day_samples(command, payload, now)
 
 
 # --- transport ------------------------------------------------------------

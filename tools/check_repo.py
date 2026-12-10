@@ -51,8 +51,16 @@ REQUIRED_FILES = [
     "arrowwatch/njy.py",
     "arrowwatch/fitpro.py",
     "arrowwatch/commands.py",
+    "arrowwatch/decoders.py",
+    "arrowwatch/session.py",
+    "arrowwatch/store.py",
+    "arrowwatch/simulator.py",
+    "arrowwatch/migrations/001_init.sql",
     "arrowwatch/config.py",
     "arrowwatch/events.py",
+    "arrowwatch/tui/app.py",
+    "arrowwatch/tui/theme.py",
+    "requirements-tui.txt",
     "arrowwatch/models.py",
     "arrowwatch/safety.py",
     "scripts/watchinese.py",
@@ -84,6 +92,8 @@ FORBIDDEN_TRACKED = (
 )
 
 CAPTURES_ALLOWED = {"captures/README.md"}
+# Tiny synthetic captures used by the golden/parser tests are allowed.
+TEST_DATA_PREFIX = "tests/data/"
 
 PY_TARGETS = ["arrowwatch", "scripts", "tools", "tests"]
 
@@ -186,7 +196,7 @@ def check_git(result: Result) -> None:
     tracked = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
     bad = []
     for path in tracked:
-        if path in CAPTURES_ALLOWED:
+        if path in CAPTURES_ALLOWED or path.startswith(TEST_DATA_PREFIX):
             continue
         if path.startswith("captures/") or any(tok in path for tok in FORBIDDEN_TRACKED):
             bad.append(path)

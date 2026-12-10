@@ -15,18 +15,21 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import csv
 import json
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from arrowwatch import commands, config, njy, safety  # noqa: E402
+from arrowwatch import commands, config, decoders, njy, safety, simulator  # noqa: E402
 from arrowwatch.models import Battery, DeviceInfo  # noqa: E402
+from arrowwatch.store import Store  # noqa: E402
 
-VERSION = "0.6.0"
+VERSION = "0.10.0"
 
 
 def _json_default(value):
@@ -172,17 +175,524 @@ def cmd_info(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- replay ----------------------------------------------------------------
+
+def cmd_replay(args: argparse.Namespace) -> int:
+    try:
+        entries = simulator.load_capture(args.file)
+    except (OSError, ValueError) as exc:
+        print(f"Replay error: {exc}", file=sys.stderr)
+        return 1
+    events = simulator.replay_events(entries, include_tx=args.include_tx)
+    if args.json:
+        _print_json([event.to_dict() for event in events])
+        return 0
+
+    for event in events:
+        if event.kind == "frame":
+            flag = "" if event.checksum_ok else " BAD-CHECKSUM"
+            print(f"{event.ts:>10.3f} {event.direction.upper()} "
+                  f"{event.name:<14} cmd=0x{event.command:02x} "
+                  f"raw={event.raw_hex}{flag}")
+        elif event.kind == "decoded":
+            print(f"{'':>10}   -> {json.dumps(event.data, sort_keys=True)}")
+    print(f"\n{len(entries)} capture line(s), {len(events)} event(s). No BLE used.")
+    return 0
+
+
+# --- headless BLE commands -------------------------------------------------
+
+APP_TYPE_NAMES = {
+    "call": 1, "in_call": 1, "missed_call": 2, "sms": 3, "qq": 7,
+    "wechat": 9, "whatsapp": 10, "gmail": 11, "twitter": 15,
+    "facebook": 16, "messenger": 17, "kakao": 20,
+}
+
+
+def _app_type(value: str) -> int:
+    text = str(value).strip().lower().replace("-", "_")
+    if text.isdigit():
+        return int(text)
+    if text not in APP_TYPE_NAMES:
+        raise argparse.ArgumentTypeError(
+            "unknown app type; use a number or one of "
+            + ", ".join(sorted(APP_TYPE_NAMES)))
+    return APP_TYPE_NAMES[text]
+
+
+async def _connect(args):
+    from arrowwatch import scanner
+
+    address = getattr(args, "address", None)
+    if not address:
+        devices = await scanner.scan(getattr(args, "scan_timeout", 8.0))
+        matches = scanner.filter_devices(devices, getattr(args, "name", "AR415"))
+        if not matches:
+            raise RuntimeError("no watch found; pass --address or wake the watch")
+        address = matches[0].address
+    client = njy.NjyClient(address, log=lambda _msg: None)
+    await client.connect()
+    return client
+
+
+async def _prepare(client) -> None:
+    await client.send(njy.make_set_time())
+    await client.set_phone_type()
+
+
+async def _run_notify(args) -> dict:
+    client = await _connect(args)
+    try:
+        await _prepare(client)
+        packet = njy.make_notification(args.type, args.title, args.body)
+        frame = njy.parse(packet)
+        await client.send(packet)
+        return {"frame": packet.hex(), "title": args.title, "body": args.body,
+                "app_type": args.type, "wire_id": frame.payload[0] if frame else None,
+                "acknowledgement": "none defined"}
+    finally:
+        await client.disconnect()
+
+
+def cmd_notify(args: argparse.Namespace) -> int:
+    _require_bleak()
+    result = asyncio.run(_run_notify(args))
+    if args.json:
+        _print_json(result)
+    else:
+        print(f"Sent: {result['title']}: {result['body']}")
+        print(f"Frame: {result['frame']}  (app type {result['app_type']} -> "
+              f"wire {result['wire_id']}; no acknowledgement expected)")
+    return 0
+
+
+async def _run_health(args) -> dict:
+    client = await _connect(args)
+    result: dict = {"histories": {}, "ecg": []}
+    try:
+        if args.ecg:
+            await client.start_measurement(True)
+            await asyncio.sleep(args.ecg)
+            await client.start_measurement(False)
+            result["ecg"] = [f for f in client.frames
+                             if f.get("command") == njy.CMD_HR_ECG]
+        wanted = []
+        if args.hr:
+            wanted.append((95, "heart_rate"))
+        if args.spo2:
+            wanted.append((96, "spo2"))
+        if args.bp:
+            wanted.append((107, "blood_pressure"))
+        if not wanted:
+            wanted = [(95, "heart_rate"), (96, "spo2"),
+                      (107, "blood_pressure")]
+        for cmd, label in wanted:
+            if args.ecg:
+                break
+            try:
+                frame = await client.request(cmd, timeout=3.0)
+                result["histories"][label] = decoders.day_samples(
+                    cmd, frame.payload)
+            except asyncio.TimeoutError:
+                result["histories"][label] = None
+        if args.listen:
+            await client.listen(args.listen)
+        result["pushed"] = client.frames
+        return result
+    finally:
+        await client.disconnect()
+
+
+def cmd_health(args: argparse.Namespace) -> int:
+    _require_bleak()
+    if args.ecg and not 1 <= args.ecg <= 300:
+        print("--ecg must be 1..300 seconds", file=sys.stderr)
+        return 1
+    result = asyncio.run(_run_health(args))
+    if args.json:
+        _print_json(result)
+        return 0
+    if args.ecg:
+        samples = [f.get("ecg_value") for f in result["ecg"]
+                   if f.get("ecg_status") == "sample"]
+        print(f"ECG samples: {len(samples)}")
+        if samples:
+            print(f"  min={min(samples)} max={max(samples)} "
+                  f"avg={sum(samples) / len(samples):.1f}")
+    for label, samples in result["histories"].items():
+        if samples is None:
+            print(f"{label}: no response")
+            continue
+        print(f"{label}: {len(samples)} sample(s)")
+        for sample in samples[-4:]:
+            print("  ", sample)
+    return 0
+
+
+ACTIVITY_COMMANDS = {"steps": njy.CMD_HOUR_STEP, "sleep": njy.CMD_SLEEP_DATA,
+                     "sport": njy.CMD_HISTORY_SPORT,
+                     "workouts": njy.CMD_SPORT_RECORD}
+
+
+def _activity_rows(modes: list[str], decoded: dict) -> list[dict]:
+    rows: list[dict] = []
+    for mode in modes:
+        data = decoded.get(mode)
+        if mode == "steps":
+            for hour in (data or {}).get("hours", []):
+                rows.append({"mode": mode, **hour})
+        elif mode == "sleep" and data:
+            rows.append({"mode": mode, **data})
+        elif mode == "sport" and data:
+            for hour in data.get("hours", []):
+                rows.append({"mode": mode, "hour": hour["hour"],
+                             "steps": hour["steps"],
+                             "calories": hour["calories"]})
+        elif mode == "workouts":
+            for record in data or []:
+                rows.append({"mode": mode, **record})
+    return rows
+
+
+async def _run_activity(args) -> dict:
+    modes = [m for m in ACTIVITY_COMMANDS if getattr(args, m, False)] \
+        or list(ACTIVITY_COMMANDS)
+    client = await _connect(args)
+    decoded: dict = {}
+    try:
+        for mode in modes:
+            try:
+                frame = await client.request(ACTIVITY_COMMANDS[mode], timeout=3.0)
+                result = decoders.decode_frame(frame)
+                if mode == "steps":
+                    decoded[mode] = {"hours": result.get("hours", [])}
+                elif mode == "sleep":
+                    decoded[mode] = result.get("sleep")
+                elif mode == "sport":
+                    decoded[mode] = result.get("day")
+                elif mode == "workouts":
+                    decoded[mode] = result.get("workouts", [])
+            except asyncio.TimeoutError:
+                decoded[mode] = None
+    finally:
+        await client.disconnect()
+    return {"modes": modes, "data": decoded}
+
+
+def cmd_activity(args: argparse.Namespace) -> int:
+    _require_bleak()
+    result = asyncio.run(_run_activity(args))
+    if args.csv:
+        rows = _activity_rows(result["modes"], result["data"])
+        fields = ["mode", "hour", "steps", "calories", "distance", "day",
+                  "start_ts", "end_ts", "deep_min", "light_min", "awake_min",
+                  "sport_type", "kcal", "xl", "hs", "bs", "lc"]
+        writer = csv.DictWriter(sys.stdout, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+    elif args.json:
+        _print_json(result)
+    else:
+        for mode in result["modes"]:
+            print(f"{mode}: {json.dumps(result['data'][mode], default=str)}")
+    return 0
+
+
+SETTINGS_KEYS = ("time", "units", "time_format", "temp", "language",
+                 "step_goal", "raise_wrist", "dnd", "sedentary", "drink",
+                 "all_day_hr", "unbind", "alarm")
+
+
+def _on_off(value: str) -> bool:
+    text = value.strip().lower()
+    if text in ("1", "on", "true", "yes"):
+        return True
+    if text in ("0", "off", "false", "no"):
+        return False
+    raise ValueError(f"expected on/off, got {value!r}")
+
+
+def _settings_packets(pairs: list[str]) -> list[tuple[str, bytes]]:
+    out: list[tuple[str, bytes]] = []
+    for pair in pairs:
+        if "=" not in pair:
+            raise ValueError(f"expected key=value, got {pair!r}")
+        key, value = pair.split("=", 1)
+        key = key.strip().lower()
+        if key not in SETTINGS_KEYS:
+            raise ValueError(f"unknown setting {key!r}; choose "
+                             + ", ".join(SETTINGS_KEYS))
+        if key == "time":
+            out.append((key, njy.make_set_time()))
+        elif key == "units":
+            out.append((key, njy.make_unit_system(value.strip().lower()
+                                                  in ("metric", "m", "1"))))
+        elif key == "time_format":
+            out.append((key, njy.make_time_mode(value.strip() in ("24", "24h"))))
+        elif key == "temp":
+            out.append((key, njy.make_temp_unit(value.strip().lower()
+                                                in ("c", "celsius"))))
+        elif key == "language":
+            out.append((key, njy.make_language(int(value))))
+        elif key == "step_goal":
+            out.append((key, njy.make_target_steps(int(value))))
+        elif key == "raise_wrist":
+            out.append((key, njy.make_raise_wrist(_on_off(value))))
+        elif key == "dnd":
+            out.append((key, njy.make_disturb(_on_off(value))))
+        elif key in ("sedentary", "drink"):
+            command = 86 if key == "sedentary" else 87
+            parts = value.split(":")
+            enabled = _on_off(parts[0])
+            interval = int(parts[1]) if len(parts) > 1 else (60 if command == 86 else 120)
+            out.append((key, njy.make_reminder(command, enabled, interval,
+                                               8, 0, 22, 0)))
+        elif key == "all_day_hr":
+            out.append((key, njy.make_all_day_flag(_on_off(value))))
+        elif key == "unbind":
+            out.append((key, njy.make_unbind()))
+        elif key == "alarm":
+            raise ValueError("alarm= needs the live read/modify path")
+    return out
+
+
+def _alarm_pair(pair: str) -> tuple[int, dict]:
+    key, value = pair.split("=", 1)
+    parts = value.split(",")
+    if len(parts) != 6:
+        raise ValueError("alarm=index,on,type,cycle,hour,minute")
+    index, on, typ, cycle, hour, minute = parts
+    index = int(index)
+    if not 0 <= index <= 3:
+        raise ValueError("alarm index must be 0..3")
+    return index, {"enabled": _on_off(on), "type": int(typ),
+                   "cycle": int(cycle), "hour": int(hour),
+                   "minute": int(minute)}
+
+
+async def _run_settings(args) -> dict:
+    client = await _connect(args)
+    result: dict = {"show": None, "writes": []}
+    try:
+        if args.show or not args.set:
+            try:
+                frame = await client.request(njy.CMD_BAND_CONFIG, timeout=3.0)
+                result["show"] = decoders.decode_frame(frame)
+            except asyncio.TimeoutError:
+                result["show"] = None
+        pairs = list(args.set or [])
+        alarm_pairs = [p for p in pairs
+                       if p.split("=", 1)[0].strip().lower() == "alarm"]
+        other = [p for p in pairs if p not in alarm_pairs]
+        for key, packet in _settings_packets(other):
+            frame = njy.parse(packet)
+            await client.send(packet)
+            result["writes"].append({"key": key, "frame": packet.hex(),
+                                     "command": frame.command if frame else None})
+        for pair in alarm_pairs:
+            try:
+                current = await client.request(njy.CMD_ALARM, timeout=3.0)
+                alarms = decoders.decode_frame(current).get("alarms", [])
+            except asyncio.TimeoutError as exc:
+                raise ValueError("cannot read current alarms; refusing to "
+                                 "overwrite the other slots") from exc
+            if len(alarms) != 4:
+                raise ValueError("watch did not return four alarm slots")
+            index, replacement = _alarm_pair(pair)
+            alarms[index] = {**alarms[index], **replacement}
+            packet = njy.make_alarms(alarms)
+            await client.send(packet)
+            result["writes"].append({"key": f"alarm[{index}]",
+                                     "frame": packet.hex(),
+                                     "command": njy.CMD_ALARM})
+        return result
+    finally:
+        await client.disconnect()
+
+
+def cmd_settings(args: argparse.Namespace) -> int:
+    _require_bleak()
+    result = asyncio.run(_run_settings(args))
+    if args.json:
+        _print_json(result)
+        return 0
+    if result["show"]:
+        print(json.dumps(result["show"].get("config"), indent=2))
+    elif result["show"] is None:
+        print("Device config: no response")
+    for write in result["writes"]:
+        print(f"{write['key']}: {write['frame']}  (cmd {write['command']})")
+    return 0
+
+
+async def _run_cards(args) -> dict:
+    if args.kind == "qr":
+        if args.content is None:
+            raise ValueError("cards qr needs --content")
+        packet = njy.make_qr_card(args.type, args.content)
+    elif args.kind == "weather":
+        packet = njy.make_weather(args.weather_type, args.temp)
+    else:
+        packet = njy.make_women_health(args.mode, args.advance, args.cycle,
+                                       args.duration, int(time.time()),
+                                       args.enabled, args.remind)
+    client = await _connect(args)
+    try:
+        await client.send(packet)
+    finally:
+        await client.disconnect()
+    return {"frame": packet.hex(), "kind": args.kind,
+            "command": njy.parse(packet).command}
+
+
+def cmd_cards(args: argparse.Namespace) -> int:
+    _require_bleak()
+    result = asyncio.run(_run_cards(args))
+    if args.json:
+        _print_json(result)
+    else:
+        print(f"Sent {result['kind']}: {result['frame']}")
+    return 0
+
+
+async def _run_find(args) -> str:
+    client = await _connect(args)
+    try:
+        await client.send(njy.make_find_watch(True))
+        await asyncio.sleep(args.seconds)
+        await client.send(njy.make_find_watch(False))
+        return "find-watch alert played for %.1fs" % args.seconds
+    finally:
+        await client.disconnect()
+
+
+def cmd_find(args: argparse.Namespace) -> int:
+    _require_bleak()
+    message = asyncio.run(_run_find(args))
+    if args.json:
+        _print_json({"result": message, "seconds": args.seconds})
+    else:
+        print(message)
+    return 0
+
+
+async def _run_inspect(args) -> dict:
+    client = await _connect(args)
+    try:
+        await client.listen(args.seconds)
+        frames = client.frames
+    finally:
+        await client.disconnect()
+    needle = (args.filter or "").lower()
+    if needle:
+        frames = [f for f in frames
+                  if needle in json.dumps(f, default=str).lower()]
+    return {"seconds": args.seconds, "count": len(frames), "frames": frames}
+
+
+def cmd_inspect(args: argparse.Namespace) -> int:
+    _require_bleak()
+    result = asyncio.run(_run_inspect(args))
+    if args.json:
+        _print_json(result)
+    else:
+        for frame in result["frames"]:
+            print(json.dumps(frame, default=str))
+        print(f"{result['count']} frame(s) in {result['seconds']}s")
+    return 0
+
+
+def cmd_store(args: argparse.Namespace) -> int:
+    if args.action != "prune":
+        print(f"unknown store action {args.action!r}", file=sys.stderr)
+        return 1
+    with Store(args.db) as db:
+        deleted = db.prune(args.days, all_notifications=args.all_notifications)
+    if args.json:
+        _print_json(deleted)
+    else:
+        for table, count in deleted.items():
+            print(f"{table}: {count} row(s) deleted")
+    return 0
+
+
+def cmd_capabilities(args: argparse.Namespace) -> int:
+    if not args.fetch:
+        rows = []
+        for category in commands.CATEGORIES:
+            for spec in commands.specs(category=category):
+                rows.append({"cmd": spec.cmd, "name": spec.name,
+                             "category": spec.category,
+                             "capability": spec.capability,
+                             "evidence": spec.evidence})
+        if args.json:
+            _print_json(rows)
+        else:
+            for row in rows:
+                print(f"{row['cmd']:>3} {row['name']:<20} "
+                      f"{row['capability']:<8} {row['category']:<11} "
+                      f"{row['evidence']}")
+        return 0
+
+    # Opt-in vendor lookup. Never automatic, never includes the watch address.
+    if not args.yes:
+        if not sys.stdin.isatty():
+            print("Refusing --fetch without --yes in a non-interactive shell.",
+                  file=sys.stderr)
+            return 1
+        answer = input("POST firmware + hardware info to http://api.microwear.com/ ? "
+                       "[y/N] ")
+        if answer.strip().lower() not in ("y", "yes"):
+            print("Cancelled; no request made.")
+            return 1
+    import urllib.error
+    import urllib.request
+
+    body = json.dumps({"cmdID": 2111, "device": args.firmware,
+                       "hardwareInfo": args.hardware}).encode("utf-8")
+    request = urllib.request.Request(
+        "http://api.microwear.com/", data=body,
+        headers={"Content-Type": "application/json"},
+        method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            payload = response.read().decode("utf-8", "replace")
+    except (urllib.error.URLError, OSError) as exc:
+        print(f"Vendor lookup failed: {exc}", file=sys.stderr)
+        return 1
+    out_dir = Path("captures")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"capabilities_{int(time.time())}.json"
+    path.write_text(payload, encoding="utf-8")
+    if args.json:
+        print(payload)
+    else:
+        print(payload)
+        print(f"\nCached to {path}. This is unverified server data, not protocol truth.")
+    return 0
+
+
 # --- tui / dispatch --------------------------------------------------------
 
 def cmd_tui(args: argparse.Namespace) -> int:
     try:
         from arrowwatch.tui.app import run as run_tui
     except ModuleNotFoundError:
-        print("The TUI is not available in this build yet (Phase 3).", file=sys.stderr)
-        print("Use `watchinese scan` or `watchinese info` for now.", file=sys.stderr)
+        print("The TUI needs Textual. Install it with:", file=sys.stderr)
+        print("  python -m pip install -r requirements-tui.txt", file=sys.stderr)
         return 1
+    cfg = config.load_config(getattr(args, "config", None))
+    if getattr(args, "plain", False):
+        cfg.ui.plain = True
     return run_tui(simulate=args.simulate, theme=args.theme,
-                   animation=not args.no_animation)
+                   animation=not args.no_animation, cfg=cfg)
+
+
+def _add_ble(parser: argparse.ArgumentParser, name_default: str = "AR415") -> None:
+    parser.add_argument("--address", default=None, help="BLE address; omit to scan.")
+    parser.add_argument("--name", default=name_default,
+                        help="Name filter when scanning.")
+    parser.add_argument("--scan-timeout", type=float, default=8.0)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -212,11 +722,109 @@ def build_parser() -> argparse.ArgumentParser:
     info.add_argument("--timeout", type=float, default=5.0)
     info.set_defaults(func=cmd_info)
 
+    replay = sub.add_parser("replay", parents=[common],
+                        help="Replay a JSONL capture offline.")
+    replay.add_argument("file", help="JSONL capture with {ts,direction,raw} lines.")
+    replay.add_argument("--include-tx", action="store_true",
+                        help="Also emit TX entries from the capture.")
+    replay.set_defaults(func=cmd_replay)
+
+    notify = sub.add_parser("notify", parents=[common],
+                            help="Send one cmd-11 notification.")
+    _add_ble(notify)
+    notify.add_argument("--title", default="", help="Title (optional).")
+    notify.add_argument("--body", required=True, help="Body (120 UTF-8 bytes max).")
+    notify.add_argument("--type", type=_app_type, default=3,
+                        help="App type: 3 SMS (default), 9 WeChat, 10 WhatsApp, "
+                             "or a name such as sms/wechat/whatsapp.")
+    notify.set_defaults(func=cmd_notify)
+
+    health = sub.add_parser("health", parents=[common],
+                            help="Read day histories or stream ECG.")
+    _add_ble(health)
+    health.add_argument("--hr", action="store_true", help="Include HR history.")
+    health.add_argument("--spo2", action="store_true", help="Include SpO2 history.")
+    health.add_argument("--bp", action="store_true", help="Include BP history.")
+    health.add_argument("--ecg", type=int, default=0, metavar="SECONDS",
+                        help="Start cmd 29, stream for N seconds, then stop.")
+    health.add_argument("--listen", type=float, default=0.0,
+                        help="Extra seconds to collect pushed frames.")
+    health.set_defaults(func=cmd_health)
+
+    activity = sub.add_parser("activity", parents=[common],
+                              help="Read steps/sleep/sport/workouts.")
+    _add_ble(activity)
+    for mode in ACTIVITY_COMMANDS:
+        activity.add_argument(f"--{mode}", action="store_true",
+                              help=f"Read {mode}.")
+    activity.add_argument("--csv", action="store_true", help="CSV instead of JSON.")
+    activity.set_defaults(func=cmd_activity)
+
+    settings = sub.add_parser("settings", parents=[common],
+                              help="Show device config or write settings.")
+    _add_ble(settings)
+    settings.add_argument("--show", action="store_true",
+                          help="Read cmd 102 (also the default when --set is absent).")
+    settings.add_argument("--set", action="append", default=[],
+                          metavar="KEY=VALUE",
+                          help="Write a setting; repeatable. Keys: "
+                               + ", ".join(SETTINGS_KEYS))
+    settings.set_defaults(func=cmd_settings)
+
+    cards = sub.add_parser("cards", parents=[common],
+                           help="QR / weather / women's-health cards.")
+    _add_ble(cards)
+    cards.add_argument("kind", choices=["qr", "weather", "women"])
+    cards.add_argument("--content", default=None, help="QR content (230 B max).")
+    cards.add_argument("--type", type=int, default=0, help="QR type.")
+    cards.add_argument("--weather-type", type=int, default=0)
+    cards.add_argument("--temp", type=int, default=20)
+    cards.add_argument("--mode", type=int, default=1)
+    cards.add_argument("--cycle", type=int, default=28)
+    cards.add_argument("--advance", type=int, default=3)
+    cards.add_argument("--duration", type=int, default=5)
+    cards.add_argument("--enabled", type=int, default=1)
+    cards.add_argument("--remind", type=int, default=0)
+    cards.set_defaults(func=cmd_cards)
+
+    find = sub.add_parser("find", parents=[common],
+                          help="Play the find-watch alert (explicit action).")
+    _add_ble(find)
+    find.add_argument("--seconds", type=float, default=2.0)
+    find.set_defaults(func=cmd_find)
+
+    inspect = sub.add_parser("inspect", parents=[common],
+                             help="Listen and dump raw frames.")
+    _add_ble(inspect)
+    inspect.add_argument("--seconds", type=float, default=10.0)
+    inspect.add_argument("--filter", default="", help="Substring filter.")
+    inspect.set_defaults(func=cmd_inspect)
+
+    store = sub.add_parser("store", parents=[common],
+                           help="Store maintenance (prune).")
+    store.add_argument("action", choices=["prune"])
+    store.add_argument("--db", default="watchinese.db")
+    store.add_argument("--days", type=int, default=30)
+    store.add_argument("--all-notifications", action="store_true")
+    store.set_defaults(func=cmd_store)
+
+    capabilities = sub.add_parser("capabilities", parents=[common],
+                                  help="Show the command registry; --fetch is opt-in.")
+    capabilities.add_argument("--fetch", action="store_true",
+                              help="POST firmware/hardware to the vendor host.")
+    capabilities.add_argument("--yes", action="store_true",
+                              help="Skip the interactive confirmation.")
+    capabilities.add_argument("--firmware", default="NJ-F3W-2.0.2")
+    capabilities.add_argument("--hardware", default="463357")
+    capabilities.set_defaults(func=cmd_capabilities)
+
     tui = sub.add_parser("tui", help="Launch the interactive console.")
     tui.add_argument("--simulate", default=None, metavar="FILE",
                      help="Replay a JSONL capture instead of using BLE.")
     tui.add_argument("--theme", default=None)
     tui.add_argument("--no-animation", action="store_true")
+    tui.add_argument("--plain", action="store_true",
+                     help="ASCII glyphs, no animation.")
     tui.set_defaults(func=cmd_tui)
 
     return p
@@ -226,8 +834,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if not getattr(args, "command", None):
-        parser.print_help()
-        return 0
+        # `watchinese` with no subcommand launches the TUI (prompt.md §4.1).
+        args = argparse.Namespace(simulate=None, theme=None,
+                                  no_animation=False, plain=False,
+                                  config=None)
+        return cmd_tui(args)
 
     try:
         config.load_config(getattr(args, "config", None))

@@ -34,6 +34,9 @@ captures/*
 # Local logs and runtime output
 *.log
 *.jsonl
+!tests/data/*.jsonl
+watchinese.db
+watchinese.db-*
 
 # Secrets and machine-local config
 .env

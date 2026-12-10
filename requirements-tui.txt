@@ -1,0 +1,3 @@
+# Optional TUI layer. The core (arrowwatch/) must import without this.
+# Textual is pinned to a minimum, not an exact version.
+textual>=0.60

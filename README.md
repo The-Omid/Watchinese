@@ -59,6 +59,8 @@ The FitPro `0xCD` protocol is implemented as a reference for other watches
   (Windows WinRT, macOS, Linux BlueZ)
 - Node.js only to use the `npm run ...` shortcuts. The Python scripts work
   without Node.
+- Optional TUI: `python -m pip install -r requirements-tui.txt` (Textual).
+  The core package imports without it.
 
 Close MActive Pro on the phone and unpair/forget the watch in the PC's
 Bluetooth settings before connecting. A BLE device normally accepts one central
@@ -75,10 +77,15 @@ python -m pip install -r requirements.txt
 ## Quick start
 
 ```powershell
-# Console client (Phase 0: scan and info, with --json)
+# Console client: scan/info (BLE) and offline replay
 python scripts/watchinese.py --help
 python scripts/watchinese.py scan --json
 python scripts/watchinese.py info --name AR415
+python scripts/watchinese.py replay tests/data/connect.jsonl --json
+
+# Optional Textual console (shell + dashboard/help; no watch needed)
+python -m pip install -r requirements-tui.txt
+python scripts/watchinese.py tui --simulate tests/data/connect.jsonl
 
 # Auto-connect, handshake, notification, full packet log
 npm run connect
@@ -136,6 +143,18 @@ captures/gatt_*.json/.md         GATT dumps from step1_identify
 | `npm run watchinese` | `python scripts/watchinese.py` | Console client; `scan` and `info` today |
 | `npm run watchinese:scan` | `... scan` | List BLE devices without connecting (`--json`) |
 | `npm run watchinese:info` | `... info` | Read device/firmware/battery/config (`--json`) |
+| - | `python scripts/watchinese.py replay FILE` | Replay a JSONL capture offline (`--json`) |
+| `npm run watchinese:tui` | `python scripts/watchinese.py tui` | Textual console (optional dependency) |
+| `npm run watchinese:simulate` | `... tui --simulate tests/data/connect.jsonl` | Console with no watch |
+| - | `... notify --body "Hi" [--type sms]` | Send one cmd-11 notification (no find) |
+| - | `... health [--hr/--spo2/--bp] [--ecg 30]` | Day histories or ECG stream |
+| - | `... activity [--steps/--sleep/--sport/--workouts] [--csv]` | Activity history |
+| - | `... settings --show` / `--set key=value` | Read config or write settings |
+| - | `... cards qr --content "..."` | QR/ID card (108/109) |
+| - | `... find` | Find-watch alert (explicit) |
+| - | `... inspect --seconds 10` | Listen and dump raw frames |
+| - | `... store prune --days 30` | Delete old rows from `watchinese.db` |
+| - | `... capabilities [--fetch --yes]` | Local command registry; opt-in vendor lookup |
 | `npm run connect` | `python scripts/connect_test.py` | Auto-connect + handshake + notification + log |
 | `npm run connect:hold` | `... --seconds 300` | Hold the link for 5 minutes |
 | `npm run connect:interactive` | `... --interactive` | Single-key command session |
@@ -167,10 +186,16 @@ Watchinese/
 ├── arrowwatch/            reusable Python package (stdlib + bleak, no Textual)
 │   ├── njy.py             NJY/RuiYu codec + client (AR415PRO)
 │   ├── commands.py        command registry + capability/evidence metadata
+│   ├── decoders.py        pure incoming-frame decoders
 │   ├── safety.py          OTA block list and assert_safe_command guard
 │   ├── models.py          typed dataclasses (device, health, activity, cards)
-│   ├── events.py          typed session events for the UI/store
+│   ├── events.py          typed events + event bus
+│   ├── session.py         state machine, write queue, reconnect
+│   ├── store.py           SQLite store, migrations, export, prune
+│   ├── simulator.py       JSONL replay transport + fixed clock
+│   ├── migrations/        ordered NNN_*.sql schema files
 │   ├── config.py          watchinese.toml loader + safe defaults
+│   ├── tui/               optional Textual app, widgets and themes
 │   ├── fitpro.py          FitPro 0xCD codec (reference)
 │   ├── client.py          FitPro BLE client
 │   ├── scanner.py         scan + GATT dump
@@ -232,6 +257,7 @@ decoding notes: [`docs/06-njy-protocol.md`](docs/06-njy-protocol.md).
 - [Maintenance log](docs/07-maintenance-log.md)
 - [Developing on Watchinese](docs/08-developing.md)
 - [Capability map](docs/09-capabilities.md)
+- [Console architecture: session, store, simulator](docs/10-console.md)
 
 ## Development rules (repo skill)
 

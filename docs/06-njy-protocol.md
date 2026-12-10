@@ -270,3 +270,68 @@ Status codes come from `ReceiveDataImpl` case 120.
 Reads, time sync, phone type and notifications are normal app operations.
 Do not send cmd 121, 200, 201 or 202 until their semantics are confirmed; 200+
 is the OTA path and can change firmware.
+
+## 11. Builders and decoder offsets (toolkit, Phase 1)
+
+Payload indices below are raw frame indices minus four. Every builder is in
+`arrowwatch/njy.py`, every decoder in `arrowwatch/decoders.py`, and the exact
+frames are locked by `tests/test_builders.py` / `tests/test_decoders.py`.
+Builder evidence is `CmdMergeImpl`; decoder evidence is
+`ReceiveDataImpl.handleReceiveData`.
+
+### Builders
+
+| Cmd | Builder | Payload | Evidence |
+|---|---|---|---|
+| 66 | `make_unit_system` | `[0=metric, 1=imperial]` | `setUnitFormat(66)` |
+| 68 | `make_time_mode` | `[0=24h, 1=12h]` | `setHourFormat(68)` |
+| 69 | `make_temp_unit` | `[0=C, 1=F]` | `setHourFormat(69)` reused |
+| 70 | `make_language` | `[languageId]` | `setLanguage(70)` |
+| 73 | `make_target_steps` | LE32 goal | `setTargetSteps(73)` |
+| 83 | `make_weather` | `[type, temp]` | `setRealWeather(83)`; today only |
+| 84 | `make_raise_wrist` | `[on,0,0,0,0]` | `handScreenOn(84)` |
+| 85 | `make_disturb` | `[on,12,0,13,30]` | `noDisturb(85)`; window fixed |
+| 86/87 | `make_reminder` | `[on,interval,startH,startM,endH,endM]` | `setCommonNotify` |
+| 90 | `make_alarms` | `0xFF` + four `[on,type,cycle,h,m]` | `setAlarmClock(List)` |
+| 98 | `make_all_day_flag` | `[1, status]` | `setSynsHeat(98)` |
+| 100 | `make_take_photo` | `[2=open, 0=close]` | `setTakePhoto(100)` |
+| 108/109 | `make_qr_card` | `[type, UTF-8]`, 230-byte cap | `pushQRCode`; type `>=10` uses 109 and subtracts 10 |
+| 110 | `make_women_health` | 14 bytes (see §7 of `docs/09`) | `setFemaleHealthCmd` |
+| 111 | `make_phone_control` | `[1 answer, 0 hang up]` | `handUpPhone(111)` |
+| 112 | `make_unbind` | `[1]` | `unbind` |
+
+The small boolean/position builders (66, 68, 69, 70) produce a **one-byte
+payload**: the decompiled builder writes the value into the last array slot,
+which is the checksum, so the frame repeats the value (`BC 46 02 01 05 05` for
+language 5). The hardware-confirmed cmd 103 frame uses a two-byte payload
+(`BC 67 02 02 02 02 04`) and the confirmed cmd 29 frame is
+`BC 1D 02 02 01 01 02`; those captures win over a literal reading of the
+decompiled one-byte forms and the toolkit keeps the captured bytes.
+
+### Decoder offsets
+
+| Cmd | Fields (payload index) |
+|---|---|
+| 72 | `[0]` percent; `[1:3]` voltage LE16 mV; `[3:5]` status LE16 |
+| 74 | hour `h` (0-23): steps LE16 `[4h:4h+2]`, kcal/10 LE16 `[4h+2:4h+4]`, distance `steps*0.6` |
+| 75 | timestamp `[0:4]`, steps `[4:8]`, distance/10 `[8:12]`, kcal/10 `[12:16]`, duration/10 `[16:20]`; slot `h` steps `[20+2h:22+2h]`, kcal/10 `[68+2h:70+2h]`; 116-byte payload, length 1 = no data |
+| 79 | start `[12:16]`, end `[16:20]` (both minus 28800 s), stages `[20:]` pairs `(status, minutes)`; status 2 deep, 1 light, 0 awake; length 1 = no data |
+| 80 | type `[0]`, `xl` `[1]`, start `[8:12]` minus 28800, `hs` `[12:16]`, `bs` `[16:20]`, kcal/10 `[20:24]`, `lc`/10 `[24:28]` |
+| 81 | steps LE32 `[0:4]`, distance/10 `[4:8]`, kcal/10 `[8:12]`, duration raw `[12:16]` |
+| 90 | 21-byte payload: `[0]=0xFF`, slot `i` at `[1+5i]` = `[on,type,cycle,hour,minute]` |
+| 92/93/94 | `[0]` bpm / `[0]` systolic + `[1]` diastolic / `[0]` SpO2 |
+| 102 | language `[14]`, dial id `[15]`, dial count `[16]`, 12/24h `[18]`, unit `[19]`, temp unit `[20]`, display time `[21]`, hand-on `[112]` |
+| 105 | steps LE32 `[0:4]` (clean; the app duplicates a byte), kcal/10 `[4:8]`, distance/10 `[8:12]`, HR `[12]`, SpO2 `[13]`, systolic `[14]`, diastolic `[15]`, ECG `[16]` |
+| 107 | 48 pairs; pair `i` = `[diastolic, systolic]`; the app stores a pair only when both are non-zero |
+| 108/109 | success when the payload length byte is 1 |
+| 111 | `[0] == 0` means the watch hung up the phone call |
+| 120 | `[0]` status, `[1]` value |
+| 121 | photo/video `[14]`, key/no-time `[15]`; the rest is unmapped |
+| 122 | `[0:6]` classic-BT MAC |
+
+Sleep and sport layouts are decoded from the app but have **not** been checked
+against a live capture: the app subtracts a hard-coded 28800 s (UTC+8) from
+sleep/workout timestamps, and its sleep-stage aggregation is internally
+inconsistent. Treat those two decoders as best-effort until Phase 7 records
+real frames. Cmd 75's parser expects a 121-byte raw frame; the toolkit's
+request is the standard `read(75)`.
