@@ -13,6 +13,29 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Real-time HR/SpO2/BP capture once the watch-side measurement trigger is mapped.
 - OTA (`cmd 200/201/202`) format analysis, read-only first.
 
+## [0.5.0] - 2026-12-10
+
+### Added
+- `docs/09-capabilities.md`: one evidence-based table of every NJY capability
+  found in MActive Pro 1.4.0 - health sensors, notifications/calls, reminders,
+  alarms, QR cards, weather, interaction commands, dial/contact/firmware paths,
+  and the limits of each.
+- The report records which `IAppSendCmdToDeviceWrapper` methods have no NJY
+  branch, which commands are constant-only, and that `DeviceAdapterBean`
+  feature flags are fetched from the vendor server by firmware/hardware info.
+- Deeper pass adds exact payload layouts (alarms, reminders, config, combined
+  live block, sleep/steps/sport history, dial chunks), a watch -> phone event
+  map, the server capability request shape (`cmdID 2111`), and the app's
+  unused test builders and NJY gaps.
+- `prompt.md`: complete implementation prompt/plan for the animated PC console,
+  reusable protocol client, SQLite store, simulator/replay mode, safety guard,
+  test plan, and phased milestones.
+
+### Fixed
+- Blood-pressure day history (`cmd 107`) is decoded as `[diastolic, systolic]`,
+  matching `ReceiveDataImpl` case 107. Live `cmd 93` is `[systolic,
+  diastolic]`; the two are not the same order.
+
 ## [0.4.1] - 2026-12-10
 
 ### Fixed

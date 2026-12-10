@@ -21,6 +21,30 @@ Entry template:
 
 ---
 
+## 0.5.0 - 2026-12-10 - Capability map from the MActive Pro APK
+
+- Request: huge investigation of the MActive Pro APK and watch abilities, with
+  a short markdown table of every possible use and its limits, plus a complete
+  implementation plan for an animated PC console/client.
+- Changed: `docs/09-capabilities.md`, `docs/06-njy-protocol.md`,
+  `arrowwatch/njy.py`, `tests/test_njy.py`, `prompt.md`, `README.md`,
+  `CHANGELOG.md`, `package.json`, `skills/watchinese/SKILL.md`,
+  `docs/07-maintenance-log.md`.
+- Evidence: `CmdConstKt`, `CmdMergeImpl` (including unused builders),
+  `AppSendCmdToDeviceWrapper`, `ReceiveDataImpl` (exact byte offsets),
+  `CallBackManager`, `NJJNoticeService`, `NotificationDataManager`,
+  `CallService`, `SmsService`, `DeviceFragment`, `CommonSetPresenter`,
+  `CommonSetImpl`, `WeatherUtil`, `SyncQRCodePresenter`, `PushRyDataHelper`,
+  `DeviceAdapterBean`, `UserInfoModel.getAdapterDevice`,
+  `ParamsRequest`, `FirmWareUpdateActivity`.
+- Verified: `npm run check` (31 tests, docs index includes the new report).
+- Hardware: none; this run is static APK analysis only.
+- Notes: corrected cmd 107 day BP to `[diastolic, systolic]` (live 93 is the
+  reverse). The report separates wired commands from constant-only ids and
+  blocked `200/201/202` paths. Actual feature flags for `NJ-F3W-2.0.2` come
+  from the vendor server (`cmdID 2111`) and were not captured; no network
+  request was made to that endpoint.
+
 ## 0.4.1 - 2026-12-10 - Separate find-my-watch from notification tests
 
 - Request: `npm run notify` was also playing find-my-watch; make find-watch a

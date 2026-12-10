@@ -217,6 +217,7 @@ decoding notes: [`docs/06-njy-protocol.md`](docs/06-njy-protocol.md).
 - [NJY protocol (AR415PRO)](docs/06-njy-protocol.md)
 - [Maintenance log](docs/07-maintenance-log.md)
 - [Developing on Watchinese](docs/08-developing.md)
+- [Capability map](docs/09-capabilities.md)
 
 ## Development rules (repo skill)
 

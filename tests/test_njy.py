@@ -119,6 +119,16 @@ class NjyTests(unittest.TestCase):
         self.assertEqual([s["heart_rate"] for s in samples], [72, 80])
         self.assertEqual(samples[0]["time"], "04:00")
 
+    def test_bp_day_pairs_are_diastolic_first(self):
+        # ReceiveDataImpl case 107: payload[0] = diastolic, payload[1] = systolic.
+        payload = bytes([80, 120, 0, 0])
+        frame = njy.Frame(raw=b"", command=njy.CMD_BP_DAY, control=3,
+                          payload=payload, checksum=0, checksum_ok=True)
+        samples = njy.decode(frame)["samples"]
+        self.assertEqual(len(samples), 1)
+        self.assertEqual(samples[0]["diastolic"], 80)
+        self.assertEqual(samples[0]["systolic"], 120)
+
 
 if __name__ == "__main__":
     unittest.main()

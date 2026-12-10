@@ -310,8 +310,10 @@ def _day_samples(command: int, payload: bytes, now: datetime | None = None) -> l
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     out = []
     if command == CMD_BP_DAY:
+        # ReceiveDataImpl case 107 reads the pair as [diastolic, systolic],
+        # unlike live cmd 93 which is [systolic, diastolic].
         for i in range(0, min(len(payload) // 2, 48)):
-            sys_, dia = payload[2 * i], payload[2 * i + 1]
+            dia, sys_ = payload[2 * i], payload[2 * i + 1]
             if sys_ or dia:
                 out.append({"index": i, "time": _slot_time(midnight, i),
                             "systolic": sys_, "diastolic": dia})

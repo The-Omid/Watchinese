@@ -36,6 +36,8 @@ In this order, and only what the task needs:
 3. `arrowwatch/njy.py` - codec, command map, client.
 4. `docs/05-roadmap-and-risks.md` - safety gates before anything OTA-shaped.
 5. `CHANGELOG.md` and `docs/07-maintenance-log.md` - what already happened.
+6. `docs/09-capabilities.md` - what the app/watch can actually do, with the
+   wired vs constant-only vs blocked split.
 
 `docs/06-njy-protocol.md` is the source of truth for wire format. If code and
 docs disagree, one of them is a bug: fix it and cite the evidence.
@@ -230,6 +232,22 @@ unless asked.
   pushes one cmd 11 per notification and on connect only syncs health/sport
   history (`SyncDataCallBack.syncRuiYuDevice`). A watch "sync messages" action
   has no matching command; do not invent one.
+- Feature availability is server-gated: `DeviceAdapterBean` (fetched by
+  firmware version + `hardwareInfo` in `UserInfoModel.getAdapterDevice`)
+  controls which app cards/menus appear. Do not infer a wire command from a
+  server flag, or vice versa; `docs/09-capabilities.md` has both sides.
+- Many `IAppSendCmdToDeviceWrapper` methods have no `isNJYWatch()` branch
+  (user info, contacts count, sleep detail/range, emergency contacts, dial
+  image/style upload). Check the wrapper before assuming an API works.
+- Cmd 107 day BP pairs are `[diastolic, systolic]`; live cmd 93 is
+  `[systolic, diastolic]`. Do not share one decoder. Evidence:
+  `ReceiveDataImpl` cases 107 and 93.
+- `setContactNum` writes a WatchCmdUtil frame and `syncRealTimeStepData`
+  writes a Realtek `CommCmdUtil` frame; neither is NJY. Contacts and real-time
+  steps must use the `200/201/202` transfer or the 81/105 pushes.
+- Feature flags can be queried from `http://api.microwear.com/` with
+  `cmdID 2111` (`device` = firmware, `hardwareInfo` = raw product hex), but do
+  not call it without the owner's permission and do not assume the reply.
 
 ## Failure handling
 

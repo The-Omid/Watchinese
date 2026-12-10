@@ -123,8 +123,9 @@ From `com.example.blesdk.protocol.cmd.ruiyu.CmdConstKt`:
 ```
 
 `BC 5F 03 30 ...` is a 53-byte frame: 48 payload bytes, 24 hours at 30-minute
-slots, index 0 = local midnight. SpO2 (96) uses the same layout; BP (107) is
-48 pairs of systolic/diastolic.
+slots, index 0 = local midnight. SpO2 (96) uses the same layout. BP (107) is 48
+pairs in **[diastolic, systolic]** order (`ReceiveDataImpl` case 107); live BP
+(93) is the opposite, `[systolic, diastolic]`.
 
 ## 6. Time and phone type
 
