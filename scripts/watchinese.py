@@ -685,7 +685,9 @@ def cmd_tui(args: argparse.Namespace) -> int:
     if getattr(args, "plain", False):
         cfg.ui.plain = True
     return run_tui(simulate=args.simulate, theme=args.theme,
-                   animation=not args.no_animation, cfg=cfg)
+                   animation=not args.no_animation, cfg=cfg,
+                   fixed_clock=getattr(args, "fixed_clock", False),
+                   script=getattr(args, "script", None))
 
 
 def _add_ble(parser: argparse.ArgumentParser, name_default: str = "AR415") -> None:
@@ -821,6 +823,10 @@ def build_parser() -> argparse.ArgumentParser:
     tui = sub.add_parser("tui", help="Launch the interactive console.")
     tui.add_argument("--simulate", default=None, metavar="FILE",
                      help="Replay a JSONL capture instead of using BLE.")
+    tui.add_argument("--script", default=None, metavar="FILE",
+                     help="Alias for --simulate: use a capture as scripted replies.")
+    tui.add_argument("--fixed-clock", action="store_true",
+                     help="Deterministic clock for snapshots.")
     tui.add_argument("--theme", default=None)
     tui.add_argument("--no-animation", action="store_true")
     tui.add_argument("--plain", action="store_true",

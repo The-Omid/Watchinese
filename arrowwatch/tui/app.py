@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
 from datetime import datetime
 
 from textual.app import App, ComposeResult
@@ -424,11 +425,40 @@ class WatchineseApp(App):
         except Exception as exc:
             self.notify(f"Simulated connect failed: {exc}", severity="error")
 
+    async def _scan_and_attach(self) -> None:
+        try:
+            from bleak import BleakScanner
+        except ModuleNotFoundError:
+            self.notify("bleak is not installed; install requirements.txt.",
+                        severity="error")
+            return
+        self.notify("Scanning for AR415 (8 s)...", timeout=9)
+        try:
+            found = await BleakScanner.discover(timeout=8.0, return_adv=True)
+        except Exception as exc:
+            self.notify(f"Scan failed: {exc}", severity="error")
+            return
+        candidates = []
+        for address, (device, adv) in found.items():
+            name = (device.name or adv.local_name or "").strip()
+            manufacturer = adv.manufacturer_data or {}
+            if "ar415" in name.lower() or njy.MANUFACTURER_ID in manufacturer:
+                candidates.append((address, name))
+        if not candidates:
+            self.notify("No AR415 found. Close MActive Pro and wake the watch.",
+                        severity="warning", timeout=6)
+            return
+        address, name = candidates[0]
+        self.state["watch"] = name or "AR415PRO"
+        self.state["address"] = address
+        self.session = Session(BleTransport(address), bus=self.bus)
+        self.notify(f"Using {name or 'AR415PRO'} at {address}", timeout=5)
+
     async def _toggle_connect_worker(self) -> None:
         if self.session is None:
-            self.notify("No transport. Start with --simulate or set watch.address.",
-                        severity="warning")
-            return
+            await self._scan_and_attach()
+            if self.session is None:
+                return
         if self.session.state in (SessionState.READY, SessionState.DEGRADED):
             await self.session.disconnect()
             return
@@ -512,7 +542,8 @@ class WatchineseApp(App):
 
 
 def run(simulate: str | None = None, theme: str | None = None,
-        animation: bool = True, cfg: config_mod.Config | None = None) -> int:
+        animation: bool = True, cfg: config_mod.Config | None = None,
+        fixed_clock: bool = False, script: str | None = None) -> int:
     cfg = cfg or config_mod.load_config()
     plain_env = bool(os.environ.get("NO_COLOR")) or os.environ.get("TERM") == "dumb"
     if plain_env:
@@ -524,15 +555,18 @@ def run(simulate: str | None = None, theme: str | None = None,
         store = Store(cfg.store.path).connect()
     except Exception:
         store = None
+    simulate = simulate or script
     if simulate:
         entries = simulator.load_capture(simulate)
         transport = simulator.ReplayTransport(entries)
-        sess = Session(transport, bus=bus)
+        sess = Session(transport, bus=bus,
+                       clock=simulator.FixedClock() if fixed_clock else time.time)
         app = WatchineseApp(session=sess, bus=bus, simulated=True,
                             no_animation=no_animation, plain=cfg.ui.plain,
                             theme=theme or cfg.ui.theme, store=store)
     else:
-        sess = (Session(BleTransport(cfg.watch.address), bus=bus)
+        sess = (Session(BleTransport(cfg.watch.address), bus=bus,
+                        clock=simulator.FixedClock() if fixed_clock else time.time)
                 if cfg.watch.address else None)
         app = WatchineseApp(session=sess, bus=bus, no_animation=no_animation,
                             plain=cfg.ui.plain, theme=theme or cfg.ui.theme,

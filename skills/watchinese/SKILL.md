@@ -305,6 +305,9 @@ unless asked.
 - Headless CLI: `notify`, `health`, `activity`, `settings`, `cards`, `find`,
   `inspect`, `store prune`, `capabilities`; all support `--json`, activity
   also `--csv`.
+- In the TUI, `d` connects to `watch.address` or scans for an AR415/0xBCBC
+  advertisement; `f` is the only find-watch path. `--script` uses a capture as
+  scripted replies and `--fixed-clock` makes snapshots deterministic.
 
 ## Failure handling
 

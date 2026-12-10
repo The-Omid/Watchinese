@@ -18,6 +18,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Added
 - Boot splash (skipped with `--no-animation`), a handshake result summary on
   the dashboard, and the exact find-watch frame hex in the toast.
+- Interactive `d` scan/connect when no address is configured; `tui --script`
+  (capture as scripted replies) and `--fixed-clock` (deterministic snapshots).
 - TUI data screens: notifications composer with byte counter/frame preview and
   session history; health live/Today/ECG views; activity steps/sleep/sport/
   workouts; settings (time, units, 12/24h, temp, language, step goal, wrist,

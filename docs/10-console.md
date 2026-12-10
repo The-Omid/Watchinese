@@ -113,9 +113,14 @@ console.
 ```powershell
 python -m pip install -r requirements-tui.txt
 python scripts/watchinese.py tui --simulate tests/data/connect.jsonl
+python scripts/watchinese.py tui --script tests/data/connect.jsonl --fixed-clock
 python scripts/watchinese.py tui --theme watchinese-light --no-animation
 python scripts/watchinese.py tui --plain       # ASCII, reduced motion
 ```
+
+With no configured `watch.address`, `d` scans for an `AR415`/`0xBCBC`
+advertisement and connects to the strongest match. `f` is still the only
+find-watch path.
 
 - Boot splash (skipped by `--no-animation`): short logo/scanline panel, then
   the dashboard.
