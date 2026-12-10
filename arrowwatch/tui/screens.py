@@ -146,10 +146,10 @@ class HealthScreen(ThemedScreen):
         with Vertical(id="body"):
             yield Static("HEALTH", classes="panel-title")
             with Horizontal():
-                yield Button("Live", id="health-live")
+                yield Button("Refresh live (105)", id="health-refresh")
                 yield Button("Today (95/96/107)", id="health-today")
-                yield Button("ECG start (29)", id="health-ecg-start")
-                yield Button("ECG stop", id="health-ecg-stop")
+                yield Button("Start ECG (29)", id="health-ecg-start")
+                yield Button("Stop ECG", id="health-ecg-stop")
             yield Static("", id="health-live-body")
             yield Static("", id="health-history")
             yield Static("", id="health-hint")
@@ -191,19 +191,34 @@ class HealthScreen(ThemedScreen):
                 "ECG samples (latest right): " + bars(samples, 64))
         else:
             self.query_one("#health-hint", Static).update(
-                "Live data appears only while the watch measures; start ECG "
-                "here or from the watch face. Screen state is shown above.")
+                "Refresh live sends cmd 105 for the watch's combined snapshot.\n"
+                "MActive Pro cannot start HR/SpO2/BP measurement on NJY; the "
+                "watch's own app must do that. Only ECG can be started here "
+                "(cmd 29). Enable 'All-day HR 98' in Settings for periodic "
+                "monitoring.")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         bid = event.button.id
-        if bid == "health-live":
-            self.refresh_panels()
+        if bid == "health-refresh":
+            self.app.run_worker(self._refresh_live(), exclusive=True)
         elif bid == "health-today":
             self.app.run_worker(self._load_today(), exclusive=True)
         elif bid == "health-ecg-start":
             self.app.run_worker(self._ecg(True), exclusive=True)
         elif bid == "health-ecg-stop":
             self.app.run_worker(self._ecg(False), exclusive=True)
+
+    async def _refresh_live(self) -> None:
+        session = getattr(self.app, "session", None)
+        if session is None or session.state is not SessionState.READY:
+            self.app.notify("Connect first (d).", severity="warning")
+            return
+        try:
+            await session.request(njy.CMD_SYNC_REQUEST, timeout=3.0)
+            self.app.notify("Requested the combined live block (cmd 105).")
+        except Exception as exc:
+            self.app.notify(f"Live refresh failed: {exc}", severity="warning")
+        self.refresh_panels()
 
     async def _load_today(self) -> None:
         session = getattr(self.app, "session", None)

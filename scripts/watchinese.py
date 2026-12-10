@@ -29,7 +29,7 @@ from arrowwatch import commands, config, decoders, njy, safety, simulator  # noq
 from arrowwatch.models import Battery, DeviceInfo  # noqa: E402
 from arrowwatch.store import Store  # noqa: E402
 
-VERSION = "0.10.0"
+VERSION = "0.10.1"
 
 
 def _json_default(value):
@@ -286,6 +286,12 @@ async def _run_health(args) -> dict:
         if not wanted:
             wanted = [(95, "heart_rate"), (96, "spo2"),
                       (107, "blood_pressure")]
+        if not args.ecg:
+            try:
+                frame = await client.request(njy.CMD_SYNC_REQUEST, timeout=3.0)
+                result["live"] = decoders.decode_frame(frame).get("live")
+            except asyncio.TimeoutError:
+                result["live"] = None
         for cmd, label in wanted:
             if args.ecg:
                 break
@@ -319,6 +325,14 @@ def cmd_health(args: argparse.Namespace) -> int:
         if samples:
             print(f"  min={min(samples)} max={max(samples)} "
                   f"avg={sum(samples) / len(samples):.1f}")
+    live = result.get("live")
+    if live:
+        print(f"Live block (105): HR {live.get('heart_rate')} bpm  "
+              f"SpO2 {live.get('spo2')}%  "
+              f"BP {live.get('systolic')}/{live.get('diastolic')}  "
+              f"steps {live.get('steps')}")
+    elif live is None and not args.ecg:
+        print("Live block (105): no response")
     for label, samples in result["histories"].items():
         if samples is None:
             print(f"{label}: no response")

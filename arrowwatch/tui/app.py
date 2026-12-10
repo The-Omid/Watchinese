@@ -361,6 +361,19 @@ class WatchineseApp(App):
                 state["battery"] = data["battery"]
             elif event.command == 102:
                 state["device_config"] = data.get("config")
+            elif event.command == njy.CMD_SYNC_REQUEST:
+                live = data.get("live") or {}
+                if live.get("heart_rate"):
+                    state["health"]["heart_rate"] = live["heart_rate"]
+                if live.get("spo2"):
+                    state["health"]["spo2"] = live["spo2"]
+                if live.get("systolic") or live.get("diastolic"):
+                    state["health"]["blood_pressure"] = {
+                        "systolic": live.get("systolic"),
+                        "diastolic": live.get("diastolic")}
+                if live.get("ecg_value"):
+                    state["health"]["ecg"] = {"status": "snapshot",
+                                              "value": live["ecg_value"]}
         elif isinstance(event, events.HealthPush):
             state["health"][event.metric] = event.sample
             if event.metric == "ecg":
@@ -409,13 +422,14 @@ class WatchineseApp(App):
 
     # --- connect / sync / actions -------------------------------------
     async def _read_identity(self) -> None:
-        """Battery is not part of the app handshake; read it after connect."""
+        """Read battery and the combined live block after the handshake."""
         if self.session is None or self.session.state is not SessionState.READY:
             return
-        try:
-            await self.session.request(njy.CMD_BATTERY, timeout=2.0)
-        except Exception:
-            pass
+        for cmd in (njy.CMD_BATTERY, njy.CMD_SYNC_REQUEST):
+            try:
+                await self.session.request(cmd, timeout=2.0)
+            except Exception:
+                pass
 
     async def _auto_connect(self) -> None:
         try:
@@ -480,12 +494,13 @@ class WatchineseApp(App):
         if self.session is None or self.session.state is not SessionState.READY:
             self.notify("Connect first (d).", severity="warning")
             return
-        for cmd, label in ((95, "HR"), (96, "SpO2"), (107, "BP")):
+        for cmd, label in ((njy.CMD_SYNC_REQUEST, "live 105"),
+                       (95, "HR"), (96, "SpO2"), (107, "BP")):
             try:
                 frame = await self.session.request(cmd, timeout=3.0)
-                self.notify(f"{label} history: {len(frame.payload)} byte(s)")
+                self.notify(f"{label}: {len(frame.payload)} byte(s)")
             except Exception as exc:
-                self.notify(f"{label} history failed: {exc}", severity="error")
+                self.notify(f"{label} failed: {exc}", severity="error")
 
     def action_sync(self) -> None:
         self.run_worker(self._sync_worker(), exclusive=True)

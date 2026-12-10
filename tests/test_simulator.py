@@ -18,8 +18,8 @@ def reply(command: int, payload: bytes = b"") -> bytes:
 class CaptureTests(unittest.TestCase):
     def test_load_connect_capture(self):
         entries = simulator.load_capture(CAPTURE)
-        self.assertEqual(len(entries), 5)
-        self.assertEqual([e.command for e in entries], [62, 60, 72, 102, 79])
+        self.assertEqual(len(entries), 6)
+        self.assertEqual([e.command for e in entries], [62, 60, 72, 102, 79, 105])
         self.assertTrue(all(e.direction == "rx" for e in entries))
 
     def test_replay_events_are_deterministic_and_decoded(self):
@@ -29,10 +29,11 @@ class CaptureTests(unittest.TestCase):
                          [e.to_dict() for e in second])
         frames = [e for e in first if isinstance(e, events.FrameEvent)]
         decoded = [e for e in first if isinstance(e, events.Decoded)]
-        self.assertEqual(len(frames), 5)
-        self.assertEqual(len(decoded), 5)
+        self.assertEqual(len(frames), 6)
+        self.assertEqual(len(decoded), 6)
         self.assertEqual(decoded[0].data["text"], "NJ-F3W-2.0.2")
         self.assertEqual(decoded[2].data["battery"], 0x48)
+        self.assertEqual(decoded[5].data["live"]["heart_rate"], 72)
 
     def test_write_and_load_roundtrip(self):
         entries = simulator.load_capture(CAPTURE)

@@ -308,6 +308,14 @@ unless asked.
 - In the TUI, `d` connects to `watch.address` or scans for an AR415/0xBCBC
   advertisement; `f` is the only find-watch path. `--script` uses a capture as
   scripted replies and `--fixed-clock` makes snapshots deterministic.
+- NJY cannot start HR/SpO2/BP measurement from the phone:
+  `syncHeartRateData`/`syncOxData`/`syncBloodPressure` read `95`/`96`/`107`,
+  and `syncRealTimeHeartRateData` uses non-NJY cmd 34. Only ECG (`29`) has a
+  start command. Do not add a fake "start HR" button.
+- Cmd `105` *can* be requested (`AppSendCmdToDeviceWrapper.syncHomeData` ->
+  `CmdMergeImpl.syncData`, `commonControlRead(105)`); the reply is the combined
+  steps/HR/SpO2/BP/ECG block. Whether it is fresh or a stored snapshot is
+  hardware-unverified. All-day HR (`98`) is the phone-side monitoring toggle.
 
 ## Failure handling
 

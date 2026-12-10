@@ -115,6 +115,9 @@ class BuilderGoldenTests(unittest.TestCase):
     def test_unbind(self):
         self.assertEqual(njy.make_unbind().hex(), "bc7002010101")
 
+    def test_sync_request_reads_105(self):
+        self.assertEqual(njy.make_sync_request().hex(), "bc6901010000")
+
     def test_set_time_matches_documented_frame(self):
         from datetime import datetime, timezone
         packet = njy.make_set_time(datetime(2026, 12, 10, 12, 0, 0,

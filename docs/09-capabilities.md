@@ -131,7 +131,7 @@ which is `[systolic, diastolic]`. The toolkit decoder is fixed to match.
 | Health | Real-time blood pressure | push | 93 | systolic + diastolic | wired |
 | Health | Blood-pressure day history | read | 107 | 48 pairs | wired |
 | Health | ECG / PPG | write start, push | 29 / 120 | start/stop measurement; status 0 sample, 1 not worn, 2 result, 3 end | wired (app consumes ECG; PPG callback unused) |
-| Health | Combined live packet | push | 105 | steps, HR, SpO2, BP, ECG value in one frame | wired (app parses) |
+| Health | Combined live packet | read request or push | 105 | steps, HR, SpO2, BP, ECG value in one frame | wired (app parses; `syncHomeData` reads 105) |
 | Health | Sleep | read | 79 | start/end, stage durations, deep/light totals | wired (app parses; toolkit decoder missing) |
 | Health | Hourly steps | read | 74 | 24 hourly steps + calories | wired (app parses; toolkit decoder missing) |
 | Health | Sport history | push | 75 | app logs "seven-day data"; daily totals + hourly steps/calories in a 121-byte packet | incoming only; an unused request stub exists |
@@ -166,10 +166,14 @@ used for QR type < 10).
    HRV, or temperature stream on this branch.
 4. **The watch initiates most live data.** Real-time HR/BP/SpO2/ECG appear only
    while the watch is measuring (start it on the watch face, or use cmd 29 for
-   ECG). The phone cannot start HR/BP/SpO2. Day histories (`95/96/107`) are
-   today-only and take no date parameter; `74` returns today's hours; `79`
-   takes a day selector; `75` is labeled seven-day but its parser handles one
-   24-hour block per frame.
+   ECG). The phone cannot start HR/BP/SpO2: `syncHeartRateData`/`syncOxData`/
+   `syncBloodPressure` read `95`/`96`/`107`, and `syncRealTimeHeartRateData`
+   has no NJY branch. Only `syncRealTimeECG` starts a measurement. Cmd `105`
+   can be requested (`syncHomeData`) for a combined snapshot, but it is not a
+   measurement start and its freshness is hardware-unverified. Day histories
+   (`95/96/107`) are today-only and take no date parameter; `74` returns
+   today's hours; `79` takes a day selector; `75` is labeled seven-day but its
+   parser handles one 24-hour block per frame.
 5. **No notification history.** cmd 11 pushes are one-shot. The app keeps a
    local `NotificationSyncList` only to handle actions/deletes; it never
    replays it to the watch.
@@ -270,7 +274,9 @@ Two caveats from the decompiled code:
 2. Hardware-verify the `74`/`75`/`79`/`80`/`105` decoders with one real
    capture each; correct any offset that disagrees.
 3. Capture one real-time HR/SpO2/BP session to confirm the app records every
-   push and to see whether the watch also sends `92/93/94` on demand.
+   push, and test whether a read of `105` returns fresh values or only the
+   last/home snapshot. Also test whether enabling all-day HR (`98`) produces
+   periodic `92` pushes without opening the watch app.
 4. Leave `200/201/202` blocked until the dial/contact type field and failure
    modes are reversed with a recovery path.
 

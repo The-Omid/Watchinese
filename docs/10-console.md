@@ -151,10 +151,13 @@ when Textual is installed and skip cleanly when it is not.
   template, send, and a session history table. A send result always says
   "sent, no acknowledgement is defined"; a frame is never sent while
   disconnected and the screen says so.
-- **Health (`h`)**: live HR/SpO2/BP/ECG values from pushes, a Today view that
-  reads the 48-slot histories (`95/96/107`) and renders ASCII bars, and ECG
-  start/stop through cmd 29. The idle hint explains that live values appear
-  only while the watch measures.
+- **Health (`h`)**: live HR/SpO2/BP/ECG values from pushes, "Refresh live
+  (105)" for the combined home snapshot, a Today view that reads the 48-slot
+  histories (`95/96/107`) and renders ASCII bars, and ECG start/stop through
+  cmd 29. The idle hint states the verified limit: MActive Pro cannot start
+  HR/SpO2/BP measurement on NJY, so the watch's own app must do it; only ECG
+  has a start command here. The auto-connect also requests 105 once so recent
+  values appear without a click.
 - **Activity (`a`)**: hourly steps (`74`), sleep (`79`), seven-day sport
   (`75`) and workouts (`80`), rendered from `decoders.py` with totals and
   bars. Scripted reads that time out leave the previous data in place with a

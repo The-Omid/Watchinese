@@ -13,6 +13,28 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Real-time HR/SpO2/BP capture once the watch-side measurement trigger is mapped.
 - OTA (`cmd 200/201/202`) format analysis, read-only first.
 
+## [0.10.1] - 2026-12-10
+
+### Added
+- Cmd 105 is now requestable: `njy.make_sync_request()` sends the app's
+  `syncHomeData` read, and `health`/the TUI dashboard request it after connect.
+  The Health screen has "Refresh live (105)".
+- CLI `health` prints the combined 105 block (HR, SpO2, BP, steps) when the
+  watch answers.
+- TUI health values update from a 105 snapshot as well as pushes.
+
+### Changed
+- Registry: cmd 105 is `wired` with a builder, not push-only.
+- Documentation records why live HR/SpO2/BP need the watch app: for NJY,
+  `syncHeartRateData`/`syncOxData`/`syncBloodPressure` read `95/96/107`, and
+  `syncRealTimeHeartRateData` has no NJY branch. Only ECG (`29`) can be
+  started from the phone. Cmd 105 is a snapshot request, not a measurement.
+- Health screen hint and `docs/06`/`docs/09` now state this explicitly.
+
+### Notes
+- Whether a 105 read returns fresh measurements or the last stored/home block
+  is **not hardware-verified**; no watch was attached.
+
 ## [0.10.0] - 2026-12-10
 
 ### Added

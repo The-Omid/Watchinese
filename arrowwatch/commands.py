@@ -193,9 +193,10 @@ _SPECS: list[CommandSpec] = [
           build=njy.make_all_day_flag, decode=decoders.decode_frame),
     _spec(99, "hr_bp_spo2", njy.CTRL_SYNC, "health", "no",
           "CC only; combined live data arrives as cmd 105 (D09)"),
-    _spec(105, "sync_request", njy.CTRL_SYNC, "health", "push",
-          "RD combined live block; decode steps as LE32 payload[0..3]; D09",
-          decode=decoders.decode_frame),
+    _spec(105, "sync_request", njy.CTRL_READ, "health", "wired",
+          "CM syncData() read 105 (syncHomeData); RD combined live block; "
+          "steps LE32 payload[0..3]",
+          build=njy.make_sync_request, decode=decoders.decode_frame),
     _spec(107, "blood_pressure_day", njy.CTRL_READ, "health", "wired",
           "RD case 107 pairs are [diastolic,systolic]; D06 §5",
           build=_read(107), decode=decoders.decode_frame),

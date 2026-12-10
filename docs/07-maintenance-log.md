@@ -21,6 +21,36 @@ Entry template:
 
 ---
 
+## 0.10.1 - 2026-12-10 - On-demand health snapshot (cmd 105) and measurement limits
+
+- Request: health values do not calculate/update until the watch's own app is
+  opened; make the console refresh them and document why.
+- Changed: `arrowwatch/njy.py`, `arrowwatch/commands.py`,
+  `scripts/watchinese.py`, `arrowwatch/tui/app.py`,
+  `arrowwatch/tui/screens.py`, `docs/06-njy-protocol.md`,
+  `docs/09-capabilities.md`, `docs/10-console.md`,
+  `tests/data/connect.jsonl`, `tests/test_builders.py`,
+  `tests/test_simulator.py`, `tests/test_tui.py`, `package.json`,
+  `arrowwatch/__init__.py`, `CHANGELOG.md`, `skills/watchinese/SKILL.md`,
+  `docs/07-maintenance-log.md`.
+- Evidence: `AppSendCmdToDeviceWrapper.syncHeartRateData` ->
+  `commonControlRead(95)`; `syncOxData` -> 96; `syncBloodPressure` -> 107;
+  `syncRealTimeHeartRateData` sends `CommCmdUtil` cmd 34 with no NJY branch;
+  only `syncRealTimeECG` starts a measurement (`29`). `syncHomeData` ->
+  `CmdMergeImpl.syncData` = `commonControlRead(105)`, called from
+  `SyncDataCallBack.syncStart`; `ReceiveDataImpl` case 105 parses the combined
+  block. `HeartActivity`/`OxgActivity`/`PaActivity` sync history only;
+  `EcgActivity` starts cmd 29.
+- Verified: `npm run check` (147 tests, 12 gates); offline replay and TUI tests
+  consume a synthetic 105 reply.
+- Hardware: none; whether a 105 read returns fresh values or the last stored
+  snapshot is unverified. HR/SpO2/BP still cannot be started from the phone on
+  this firmware.
+- Notes: the console now requests 105 after connect and on "Refresh live
+  (105)", and shows the combined snapshot. All-day HR (`98`) remains the only
+  phone-side setting that may encourage periodic monitoring; its push
+  behaviour is not hardware-verified.
+
 ## 0.10.0 - 2026-12-10 - Data screens, inspector and headless CLI
 
 - Request: complete the remaining console milestones - core screens

@@ -95,7 +95,7 @@ From `com.example.blesdk.protocol.cmd.ruiyu.CmdConstKt`:
 | 98 | ALL_DAY_FLAG | all-day monitoring flag |
 | 99 | HR_BP_SPO2 | combined real-time |
 | 103 | PHONE_SYSTEM | 2 = Android |
-| 105 | SYNC_REQUEST | full sync |
+| 105 | SYNC_REQUEST | combined live block: read request or push |
 | 107 | BP_DAY | 48 pairs |
 | 108/109 | QRCODE | QR content |
 | 112 | UNBIND | remove pairing |
@@ -211,8 +211,8 @@ Run it via `npm run connect` or `python scripts/connect_test.py`.
 
 ## 8. Real-time sensors
 
-The app never *starts* a measurement for NJY. It only reads history (95/96/107)
-and handles pushed real-time frames:
+The app never *starts* an HR/SpO2/BP measurement for NJY. It only reads history
+(95/96/107) and handles pushed real-time frames:
 
 | Cmd | Payload | Meaning |
 |---|---|---|
@@ -223,6 +223,37 @@ and handles pushed real-time frames:
 These arrive on ff03 while the watch is measuring (start it from the watch
 face). `scripts/step4_njy.py --listen 30` logs them. History buffers stay zero until
 the watch has recorded something.
+
+### Why the phone cannot start HR/SpO2/BP (evidence)
+
+`AppSendCmdToDeviceWrapper` is explicit about the NJY branches:
+
+| Method | NJY behaviour |
+|---|---|
+| `syncHeartRateData` | `commonControlRead(95)` - history only |
+| `syncOxData` | `commonControlRead(96)` - history only |
+| `syncBloodPressure` | `commonControlRead(107)` - history only |
+| `syncRealTimeHeartRateData` | sends `CommCmdUtil.createCmdBytes(34, 8, 0)` with **no** `isNJYWatch` branch |
+| `syncRealTimeECG` | `realTimeECG(29, isOpen)` - the only measurement start |
+
+The MActive Pro screens confirm it: `HeartActivity`, `OxgActivity` and
+`PaActivity` only sync history for NJY, while `EcgActivity` calls
+`syncRealTimeECG(true)`. So a computer cannot start an HR/SpO2/BP measurement
+on this firmware; the watch's own measurement screen must be opened. The
+console says this instead of pretending otherwise.
+
+### Cmd 105 can also be requested
+
+`AppSendCmdToDeviceWrapper.syncHomeData` calls `CmdMergeImpl.syncData`, which is
+`commonControlRead(105)`, and `SyncDataCallBack.syncStart` invokes it for NJY.
+`ReceiveDataImpl` case 105 parses steps, HR, SpO2, BP and an ECG value from the
+reply. The toolkit exposes this as `njy.make_sync_request()` and the Health
+screen's "Refresh live (105)" button.
+
+This is a **snapshot request**, not a measurement start: it has not been
+confirmed on hardware whether the reply contains fresh values or the last
+stored/home block. It is the best on-demand path without opening the watch app,
+and the console labels it as such.
 
 ### Triggering a measurement from Python
 
@@ -299,6 +330,7 @@ Builder evidence is `CmdMergeImpl`; decoder evidence is
 | 110 | `make_women_health` | 14 bytes (see §7 of `docs/09`) | `setFemaleHealthCmd` |
 | 111 | `make_phone_control` | `[1 answer, 0 hang up]` | `handUpPhone(111)` |
 | 112 | `make_unbind` | `[1]` | `unbind` |
+| 105 | `make_sync_request` | read `[0]` (request) | `syncHomeData` -> `syncData` |
 
 The small boolean/position builders (66, 68, 69, 70) produce a **one-byte
 payload**: the decompiled builder writes the value into the last array slot,

@@ -446,6 +446,18 @@ def make_unbind() -> bytes:
     return build(CMD_UNBIND, b"\x01", CTRL_WRITE)
 
 
+def make_sync_request() -> bytes:
+    """Cmd 105 read: the app's ``syncHomeData`` asks for the combined block.
+
+    Evidence: ``AppSendCmdToDeviceWrapper.syncHomeData`` ->
+    ``CmdMergeImpl.syncData`` (``commonControlRead(105)``), called from
+    ``SyncDataCallBack.syncStart`` for NJY; ``ReceiveDataImpl`` case 105 parses
+    steps/HR/SpO2/BP/ECG. Whether the watch returns fresh measurements or the
+    last stored snapshot is not hardware-verified.
+    """
+    return read(CMD_SYNC_REQUEST)
+
+
 # --- decoders -------------------------------------------------------------
 
 def _ascii(data: bytes) -> str:
