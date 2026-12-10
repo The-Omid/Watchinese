@@ -22,10 +22,11 @@ class StatusBar(Static):
                       address: str = "-", battery: int | None = None,
                       firmware: str = "-", clock: str = "",
                       tx: int = 0, rx: int = 0, simulated: bool = False,
-                      plain: bool = False) -> None:
+                      multi: bool = False, plain: bool = False) -> None:
         dot = "o" if plain else ("*" if link == "READY" else
                                  ("!" if link == "DEGRADED" else "."))
-        mode = "SIMULATED" if simulated else "SAFE"
+        mode = ("SIMULATED" if simulated else
+                ("MULTI" if multi else "SAFE"))
         battery_text = battery_meter(battery, width=6)
         self.update(
             f"{dot} {link:<12} {watch} {address}  batt {battery_text}  "

@@ -11,9 +11,12 @@ The NJY link is not a generic sensor pipe. It exposes **processed health
 history**, **phone notifications and call events**, **reminders/alarms**,
 **QR cards**, **today's weather**, **find phone/watch**, and **remote camera**.
 It does **not** expose raw accelerometer data, skin temperature, stress/HRV,
-music control, or notification history in this app. Watchface/contact upload
-and firmware update exist but use the `200/201/202` range that this repository
-deliberately does not send.
+music control, touch coordinates, a microphone stream, a display stream, or
+notification history in this app. Watchface/contact upload uses the
+`200/201/202` range that this repository deliberately does not send. Firmware
+update is a separate path: the NJY branch hands an image to the Realtek DFU SDK
+(`RuiYuSdkManage` -> `RtkDfu`), not the `0xBC` frame protocol. The vendor
+"store" is a dial/face market, not a generic watch-app store.
 
 Status: **wired** = the app builds/handles it for NJY; **push** = watch sends
 it unprompted; **partial** = protocol exists but the toolkit decoder is missing;
@@ -142,7 +145,13 @@ which is `[systolic, diastolic]`. The toolkit decoder is fixed to match.
 | Health | Raw accelerometer XYZ | - | 64 | constant only; no NJY handler | **no** |
 | Assets | Custom watchface / dial centre | write | 200/201/202 (type 1) | 220-byte chunks; image size from server `sizeId` | **blocked** |
 | Assets | Contacts push | write | 200/201/202 (type 2) | name + phone, 19 bytes each, 20-byte records | **blocked** |
-| Assets | Firmware update | - | JieLi RCSP `ae00` | app uses `jl_bt_ota`; not the NJY frame path | **blocked** |
+| Assets | Dial/face market | server -> app -> watch | 200/201/202 (type 1) | `DialListPresenter` lists server dials; `DlgInstall` downloads and pushes | **blocked** (send); catalog static |
+| Assets | Firmware update | server -> Realtek DFU | cmdID 5305 metadata; `RtkDfu` image | `UserInfoModel.getDFUVersion`; `DlgInstallFota` -> `RuiYuSdkManage.dfuUpdate` | **blocked** |
+| Assets | Android app update | server | cmdID 5504 | `ApkResultVo` for the phone APK, not the watch | not a watch feature |
+| Interaction | Touch coordinates | - | none | only `TP_VERSION` (61); no touch handler | **no** |
+| Interaction | Microphone stream | - | none over BLE | NJY branch has no recorder/stream; calls are classic BT (`122` -> `createBond`) | **no (BLE)** |
+| Interaction | Display stream | - | none | only static dial transfer and text/card pushes | **no** |
+| Interaction | PC bridge events | host (PC/phone) | 100/106/111/92/93/94/120/105 + reads | JSON lines, hooks and loopback control over the BLE link; see `docs/11` | toolkit only (offline-tested) |
 
 Constant-only and unmapped on NJY: `64` GSensor, `76` notification enable,
 `77` display time, `88` wash hands, `89` schedule, `91/97` temperature,
@@ -191,8 +200,23 @@ used for QR type < 10).
    courses, dial centre, weather and firmware checks need an account and
    network in the app; they are not available over the NJY link.
 10. **`200/201/202` are blocked here.** The app uses them for watchfaces and
-    contacts as well as firmware; this repository does not send them until the
-    type field and failure modes are fully reversed.
+    contacts. Firmware update is separate: `DlgInstallFota` gives the image to
+    the Realtek DFU SDK (`RuiYuSdkManage` -> `RtkDfu`) when `isNJYWatch()`.
+    This repository sends neither path until the failure modes and a recovery
+    path are reversed.
+11. **There is no watch-app store.** `DialMarkeFragment`/`DialListPresenter`
+    download dials, and `DlgInstall` pushes them through `200/201/202`; the
+    APK update (`cmdID 5504`) is for the Android app. No generic watch-app
+    package, runtime, or install command exists in this SDK.
+12. **No touch/audio/display stream.** The only touch fact is `TP_VERSION`
+    (cmd 61). The NJY branch has no audio recorder/stream, and no frame or
+    screen command. Calls use classic BT. The unidentified
+    `cc353442`/`c551c36a` service is the only unexamined surface; probe it
+    read-only before assuming anything.
+13. **The PC bridge is the usable new interface.** `watchinese bridge` exposes
+    confirmed events and accepts `notify`/`find` controls; see
+    [`11-interface-hooks-and-pc-bridge.md`](11-interface-hooks-and-pc-bridge.md).
+    It does not add watch firmware capabilities.
 
 ## Watch -> phone event map
 
@@ -256,7 +280,9 @@ used for QR type < 10).
 blocked transfer paths, and `arrowwatch/decoders.py` decodes `11`, `60-63`,
 `72`, `74-75`, `79-81`, `90-98`, `100`, `102`, `105-109`, `111`, `120-122`.
 Exact frames and offsets are in `docs/06` §11 and locked by
-`tests/test_builders.py` / `tests/test_decoders.py`.
+`tests/test_builders.py` / `tests/test_decoders.py`. Version 0.11.0 adds the
+host-side bridge, the read-only vendor firmware metadata check and the
+unknown-service probe; none of them adds a watch firmware command.
 
 Two caveats from the decompiled code:
 
@@ -279,6 +305,11 @@ Two caveats from the decompiled code:
    periodic `92` pushes without opening the watch app.
 4. Leave `200/201/202` blocked until the dial/contact type field and failure
    modes are reversed with a recovery path.
+5. Probe `cc353442-be58-4ea2-876e-11d8d6976366` / `c551c36a-...` read-only with
+   `tools/probe_unknown_service.py` while touching the screen and during a
+   call; a silent run is unverified, not proof of absence.
+6. Confirm the PC bridge on hardware: camera/find-phone events, notification
+   delivery, and 105 polling. See `docs/11`.
 
 ## Evidence
 
@@ -296,4 +327,12 @@ Two caveats from the decompiled code:
   `PushRyDataHelper`, `MainActivity` - user-facing wiring.
 - `DeviceAdapterBean`, `UserInfoModel.getAdapterDevice` - server capability
   flags keyed on firmware/hardware.
-- `FirmWareUpdateActivity`, `com.jieli.jl_bt_ota`, `UUIDConfig.ae00` - OTA.
+- `UserInfoModel.getDFUVersion`, `ApkResultVo`, `ServerConst` - firmware
+  metadata query (`cmdID 5305`) and reply shape.
+- `DlgInstallFota`, `RuiYuSdkManage`, `RtkDfu` / `GattDfuAdapter` - NJY
+  firmware install path (Realtek DFU, not the NJY frame path).
+- `DialMarkeFragment`, `DialListActivity`, `DialListPresenter`, `DlgInstall`,
+  `PushRyDataHelper`, `DialOperator` - dial market and `200/201/202` transfer.
+- `arrowwatch/bridge.py`, `arrowwatch/cloud.py`, `tools/probe_unknown_service.py`
+  - the PC bridge, read-only update check, and unknown-service probe added in
+  this pass.

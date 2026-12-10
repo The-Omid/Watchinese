@@ -11,6 +11,11 @@ the entry point; the authoritative rules live in the repo skill.
 2. [`docs/06-njy-protocol.md`](docs/06-njy-protocol.md) - the verified protocol.
 3. [`docs/00-findings.md`](docs/00-findings.md) - verified vs. assumed.
 4. [`docs/05-roadmap-and-risks.md`](docs/05-roadmap-and-risks.md) - safety gates.
+5. [`docs/11-interface-hooks-and-pc-bridge.md`](docs/11-interface-hooks-and-pc-bridge.md)
+   - why there is no watch-app runtime or touch/audio/display stream, and what
+   the PC bridge does expose.
+6. [`docs/13-multi-watch.md`](docs/13-multi-watch.md) - multi-watch scanning,
+   broadcast/fan-out and the per-watch safety limits.
 
 ## What this repo is
 
@@ -61,7 +66,7 @@ tracked. Exit code 0 is required before committing.
 
 | Path | Contents |
 |---|---|
-| `arrowwatch/` | `njy.py` (AR415PRO), `fitpro.py` (reference), `client.py`, `scanner.py`, `chipdetect.py` |
+| `arrowwatch/` | `njy.py` (AR415PRO), `fitpro.py` (reference), `bridge.py` (PC hooks), `group.py` (multi-watch), `cloud.py` (firmware metadata), `probe.py`, `client.py`, `scanner.py`, `chipdetect.py` |
 | `scripts/` | CLI entry points |
 | `tools/` | decoder, probes, `check_repo.py` |
 | `skills/watchinese/` | the repo skill |

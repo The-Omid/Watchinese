@@ -199,7 +199,7 @@ Step 5, not something to work around blind.
 | Notification payload | High | `onNotification()` implementation |
 | Init sequence | High | `initializeDevice()` implementation |
 | Chipset UUID table | Medium | OpenWearOTA; firmware-version dependent |
-| Arrow is SiFli | Unknown | Brief's assertion only; not verified |
+| Arrow is SiFli | **Unsupported** | Brief's assertion only; MActive Pro's NJY update path uses Realtek DFU (section 11), but the chip is still unverified |
 | Arrow accepts FitPro protocol at all | **Refuted** | No `6e400001`; `0xCD` frames ignored. See section 10 |
 
 ## 10. Hardware result - AR415PRO (2026-12-10)
@@ -248,3 +248,21 @@ Unresolved: `cc353442-be58-4ea2-876e-11d8d6976366` / `c551c36a-...` is not in
 any Arrow-hosted APK (FitPro, MActive, MActive Pro, Wear Pro, RDfit, WearFit
 Pro, FereFit). FitPro `0xCD` frames and JieLi RCSP `FE DC BA` info queries both
 got no response on this unit.
+
+## 11. Firmware-update correction (static, 2026-12-10)
+
+The "Arrow is SiFli" line in §6/§9 was an assumption from the brief, and the
+"firmware uses JieLi RCSP `ae00`" shorthand is incomplete. Static analysis of
+MActive Pro 1.4.0 shows the NJY branch does this:
+
+- `UserInfoModel.getDFUVersion` posts `cmdID 5305` to
+  `http://api.microwear.com/api/` and stores `ApkResultVo`.
+- `DlgInstallFota.onDownloadSuccess` calls `RuiYuSdkManage.dfuUpdate(path)` for
+  `isNJYWatch()`. `RuiYuSdkManage` wraps the **Realtek** DFU SDK (`RtkDfu`,
+  `GattDfuAdapter`, `DfuConfig`), not `jl_bt_ota`.
+
+That is evidence for a Realtek-family firmware update path, not proof of the
+chip on this exact unit: the GATT dump did not show the `00006287` Realtek
+service, and the DFU image was not captured. The chip family remains
+**unverified**; do not flash anything based on this note. See
+`docs/06` §8a and `docs/11`.

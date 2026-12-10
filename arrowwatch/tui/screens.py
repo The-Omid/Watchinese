@@ -18,8 +18,8 @@ from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, Input, Select, Static
 
 from .. import decoders, njy, safety, simulator
-from ..session import SessionState
-from .common import ThemedScreen, bars, send_packet, short
+from .common import (ThemedScreen, bars, first_frame, reply_counts,
+                     request_all, send_packet, short)
 from .widgets.keybar import KeyBar
 from .widgets.status_bar import StatusBar
 
@@ -40,6 +40,7 @@ def _int(value: str, name: str) -> int:
 
 class NotificationsScreen(ThemedScreen):
     BINDINGS = [Binding("escape", "app.pop_screen", "Back")]
+    KEYBAR_CONTEXT = "notifications"
 
     def compose(self) -> ComposeResult:
         yield StatusBar(id="status")
@@ -140,6 +141,7 @@ class NotificationsScreen(ThemedScreen):
 
 class HealthScreen(ThemedScreen):
     BINDINGS = [Binding("escape", "app.pop_screen", "Back")]
+    KEYBAR_CONTEXT = "health"
 
     def compose(self) -> ComposeResult:
         yield StatusBar(id="status")
@@ -209,47 +211,42 @@ class HealthScreen(ThemedScreen):
             self.app.run_worker(self._ecg(False), exclusive=True)
 
     async def _refresh_live(self) -> None:
-        session = getattr(self.app, "session", None)
-        if session is None or session.state is not SessionState.READY:
+        if not getattr(self.app, "has_link", False):
             self.app.notify("Connect first (d).", severity="warning")
             return
-        try:
-            await session.request(njy.CMD_SYNC_REQUEST, timeout=3.0)
-            self.app.notify("Requested the combined live block (cmd 105).")
-        except Exception as exc:
-            self.app.notify(f"Live refresh failed: {exc}", severity="warning")
+        results = await request_all(self.app, njy.CMD_SYNC_REQUEST, timeout=3.0)
+        replied, total = reply_counts(results)
+        self.app.notify(f"105: {replied}/{total} watch(es) replied.")
         self.refresh_panels()
 
     async def _load_today(self) -> None:
-        session = getattr(self.app, "session", None)
-        if session is None or session.state is not SessionState.READY:
+        if not getattr(self.app, "has_link", False):
             self.app.notify("Connect first (d).", severity="warning")
             return
         for cmd in (95, 96, 107):
-            try:
-                frame = await session.request(cmd, timeout=3.0)
+            results = await request_all(self.app, cmd, timeout=3.0)
+            replied, total = reply_counts(results)
+            frame = first_frame(results)
+            if frame is not None:
                 self.app.health_history[cmd] = frame.payload
-            except Exception as exc:
-                self.app.notify(f"{cmd}: {exc}", severity="warning")
+            self.app.notify(f"{cmd}: {replied}/{total} watch(es) replied.")
         self.refresh_panels()
 
     async def _ecg(self, start: bool) -> None:
-        session = getattr(self.app, "session", None)
-        if session is None or session.state is not SessionState.READY:
+        if not getattr(self.app, "has_link", False):
             self.app.notify("Connect first (d).", severity="warning")
             return
         packet = njy.build(29, bytes([1 if start else 0, 1]), njy.CTRL_WRITE)
         safety.assert_safe_command(29)
-        try:
-            await session.write_frame(packet)
-            self.app.notify(("ECG start" if start else "ECG stop")
-                            + f" sent: {packet.hex()}")
-        except Exception as exc:
-            self.app.notify(f"ECG command failed: {exc}", severity="error")
+        ok, message = await send_packet(
+            self.app, packet, "ECG start" if start else "ECG stop")
+        self.app.notify(message,
+                        severity="information" if ok else "warning")
 
 
 class ActivityScreen(ThemedScreen):
     BINDINGS = [Binding("escape", "app.pop_screen", "Back")]
+    KEYBAR_CONTEXT = "activity"
 
     def compose(self) -> ComposeResult:
         yield StatusBar(id="status")
@@ -316,21 +313,22 @@ class ActivityScreen(ThemedScreen):
             self.app.run_worker(self._load(command), exclusive=True)
 
     async def _load(self, command: int) -> None:
-        session = getattr(self.app, "session", None)
-        if session is None or session.state is not SessionState.READY:
+        if not getattr(self.app, "has_link", False):
             self.app.notify("Connect first (d).", severity="warning")
             return
         kind = {74: "steps", 79: "sleep", 75: "sport", 80: "workouts"}[command]
-        try:
-            frame = await session.request(command, timeout=3.0)
+        results = await request_all(self.app, command, timeout=3.0)
+        replied, total = reply_counts(results)
+        frame = first_frame(results)
+        if frame is not None:
             self.app.activity_cache[kind] = frame.payload
-        except Exception as exc:
-            self.app.notify(f"{kind}: {exc}", severity="warning")
+        self.app.notify(f"{kind}: {replied}/{total} watch(es) replied.")
         self.refresh_panels()
 
 
 class SettingsScreen(ThemedScreen):
     BINDINGS = [Binding("escape", "app.pop_screen", "Back")]
+    KEYBAR_CONTEXT = "settings"
 
     def compose(self) -> ComposeResult:
         yield StatusBar(id="status")
@@ -469,6 +467,7 @@ class SettingsScreen(ThemedScreen):
 
 class CardsScreen(ThemedScreen):
     BINDINGS = [Binding("escape", "app.pop_screen", "Back")]
+    KEYBAR_CONTEXT = "cards"
 
     def compose(self) -> ComposeResult:
         yield StatusBar(id="status")
@@ -545,6 +544,7 @@ class CardsScreen(ThemedScreen):
 
 class InspectorScreen(ThemedScreen):
     BINDINGS = [Binding("escape", "app.pop_screen", "Back")]
+    KEYBAR_CONTEXT = "inspector"
 
     def compose(self) -> ComposeResult:
         yield StatusBar(id="status")
@@ -628,6 +628,7 @@ class InspectorScreen(ThemedScreen):
 
 class ReplayScreen(ThemedScreen):
     BINDINGS = [Binding("escape", "app.pop_screen", "Back")]
+    KEYBAR_CONTEXT = "replay"
 
     def compose(self) -> ComposeResult:
         yield StatusBar(id="status")

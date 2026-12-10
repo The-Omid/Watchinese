@@ -21,6 +21,97 @@ Entry template:
 
 ---
 
+## 0.12.0 - 2026-12-10 - Zero-dependency phone console, single-file build, multi-watch mode
+
+- Request: run the TUI on an Android phone inside Termux/tmux as a fast,
+  zero-dependency build; make the project compatible; add a build command and
+  loading instructions. Then: the phone said "no BLE found" - fix it and make
+  the phone usable. Also: connect to one or many watches, keep scanning while
+  the app is open, auto-add every watch found, and broadcast commands to all.
+- Changed: `arrowwatch/tui/lite.py`, `arrowwatch/tui/text.py`,
+  `arrowwatch/tui/common.py`, `arrowwatch/tui/app.py`,
+  `arrowwatch/tui/screens.py`, `arrowwatch/tui/widgets/keybar.py`,
+  `arrowwatch/tui/widgets/status_bar.py`, `arrowwatch/group.py`,
+  `arrowwatch/bridge.py`, `arrowwatch/store.py`, `arrowwatch/config.py`,
+  `scripts/watchinese.py`, `tools/build_phone.py`, `tools/check_repo.py`,
+  `tests/test_lite.py`, `tests/test_build_phone.py`, `tests/test_group.py`,
+  `tests/test_bridge.py`, `tests/test_cli.py`, `tests/test_tui.py`,
+  `docs/12-android-tmux.md`, `docs/13-multi-watch.md`,
+  `docs/11-interface-hooks-and-pc-bridge.md`, `docs/10-console.md`,
+  `README.md`, `CHANGELOG.md`, `package.json`, `arrowwatch/__init__.py`,
+  `skills/watchinese/SKILL.md`, `docs/07-maintenance-log.md`.
+- Evidence: `tests/test_lite.py` (render at 40x14/20x8, event reducer, keys,
+  offline NOT SENT `bc0b`, simulated connect/send, replay, escape/UTF-8
+  decoder, bridge state mapping, bridge reads/notify/find, a real TCP
+  round-trip with a fake bridge server); `tests/test_build_phone.py` (zip
+  contents, `--version`, `capabilities --json`, SQLite migration through the
+  zipapp); `tests/test_bridge.py` (`read` allowlist rejects 11/200/999, day
+  history events, server relay and no-link result); `tests/test_group.py`
+  (add/connect, address dedup, NJY advertisement filter, broadcast across two
+  fake sessions, blocked 200 before any write, per-watch request failure,
+  max cap, removal); `tests/test_tui.py` (multi-mode toggle and context
+  keybar).
+- Verified: `npm run check` (226 tests, 12 gates); built `dist/watchinese`
+  (about 100 KiB) and ran `--version`, `capabilities --json`,
+  `replay dist/connect.jsonl`; the multi-watch layer is offline-tested with
+  fake sessions, not on hardware. `tests.test_group` + `tests.test_tui`
+  (21 tests) also pass explicitly.
+- Hardware: none. No watch, no Android device and no PC-bridge LAN session was
+  used. The bridge client and server were tested over loopback TCP only.
+  Whether one adapter can hold N links, and how the watches behave while being
+  scanned and connected, still needs a live two-watch run.
+- Notes: Termux exposes no Android BLE API; the phone reaches the watch through
+  `watchinese bridge --listen ... --token ...` on the PC, and the bridge `read`
+  control is restricted to read-only command ids. The artifact is a zipapp
+  (one executable file) that needs Termux's `python` package; it is not a
+  native ELF. ECG start/stop remains a PC-side write. Multi-watch mode is
+  Textual/PC-side: `m` toggles it, `d` starts/stops the continuous scan, `w`
+  switches the selected watch, writes broadcast and reads fan out with
+  `replied/total`. SQLite persists the selected watch only because the schema
+  has no source column; in-memory logs carry the address. The group never
+  bypasses the OTA guard.
+
+## 0.11.0 - 2026-12-10 - PC bridge, read-only vendor firmware check, interface feasibility
+
+- Request: find a way to add new watch interfaces, hooks and PC transfer, and
+  use the vendor firmware/store/wallpaper APIs to enable tools such as a
+  touchpad, microphone or secondary monitor; implement the safe parts. Also
+  expand the in-TUI help so every feature and shortcut is documented.
+- Changed: `arrowwatch/bridge.py`, `arrowwatch/cloud.py`, `arrowwatch/probe.py`,
+  `arrowwatch/tui/app.py`, `arrowwatch/tui/screens.py`,
+  `arrowwatch/tui/common.py`, `arrowwatch/tui/theme.py`,
+  `arrowwatch/tui/widgets/keybar.py`, `scripts/watchinese.py`,
+  `tools/probe_unknown_service.py`, `tools/check_repo.py`,
+  `tests/test_bridge.py`,
+  `tests/test_cloud.py`, `tests/test_probe.py`, `tests/test_cli.py`,
+  `tests/test_tui.py`, `docs/11-interface-hooks-and-pc-bridge.md`,
+  `docs/00-findings.md`, `docs/05-roadmap-and-risks.md`,
+  `docs/06-njy-protocol.md`, `docs/09-capabilities.md`, `docs/10-console.md`,
+  `README.md`, `AGENTS.md`, `package.json`, `arrowwatch/__init__.py`,
+  `CHANGELOG.md`, `skills/watchinese/SKILL.md`,
+  `docs/07-maintenance-log.md`.
+- Evidence: `UserInfoModel.getDFUVersion` (`cmdID 5305`, `hardwareInfo` format),
+  `ParamsRequest.buildParams`, `ApkResultVo`, `DevicePresenter.getDFUInfo`;
+  `DlgInstallFota.onDownloadSuccess` -> `RuiYuSdkManage.dfuUpdate` (Realtek
+  `RtkDfu`, not NJY frames); `DialListPresenter`/`DialMarkeFragment` ->
+  `DlgInstall` -> `PushRyDataHelper` -> `CmdMergeImpl.startSendDial` (cmd 200),
+  `sendDialData` (201), `endSendDialData` (202); `CmdConstKt.TP_VERSION` only
+  for touch; `AudioCallback` is HTSmart-only; `docs/00` §10 for the unknown
+  service.
+- Verified: the full offline suite completed earlier in this run (183 tests,
+  OK) for the bridge, cloud and probe modules. The final additions (the notify
+  loop guard and the TUI help/keybar assertions) could not be re-run because
+  the sandbox execution classifier became unavailable; re-run `npm run check`
+  before committing.
+- Hardware: none. The bridge, update check and probe are static/offline only;
+  no notification delivery, button event, HFP profile or unknown-service frame
+  was observed on a watch.
+- Notes: firmware install uses Realtek DFU and remains blocked; `200/201/202`
+  (dial/contact transfer) remain blocked. The vendor "store" is a dial market,
+  not a watch-app runtime. Touch coordinates, a BLE mic stream and a display
+  stream have no evidence. Next evidence: probe `cc353442`/`c551c36a`, read the
+  full `cmd 121` bitmap, and check classic-BT HFP for PC audio.
+
 ## 0.10.1 - 2026-12-10 - On-demand health snapshot (cmd 105) and measurement limits
 
 - Request: health values do not calculate/update until the watch's own app is

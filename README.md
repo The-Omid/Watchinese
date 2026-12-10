@@ -42,15 +42,26 @@ The FitPro `0xCD` protocol is implemented as a reference for other watches
 - NJY codec: frame build/parse, checksums, chunk reassembly, command map.
 - Read-only history queries for HR, SpO2, and blood pressure.
 - `cmd 29` measurement trigger and decoding of the resulting `cmd 120` stream.
-- Interactive console while connected (`i`, `b`, `t`, `n`, `f`, `s`, `q`).
+- Textual and stdlib-only (lite) consoles: dashboard, notifications, health,
+  activity, settings, cards, inspector, replay and a full help screen.
+- PC bridge: confirmed events as JSON lines, JSON hooks (`log`, `notify`,
+  `webhook`, opt-in `exec`), and a loopback control socket.
+- Read-only vendor firmware metadata check (`update-check`) and a read-only
+  probe for unknown GATT services.
+- Multi-watch mode: keep scanning while the app is open, auto-add every
+  matching AR415/NJY watch, switch the selected watch, and broadcast writes or
+  fan out reads to all ready watches (`watchinese tui --many`,
+  `watchinese group`).
 
 ## Not yet
 
 - Sleep/sport payload decoding (`cmd 79`, `75`, `81`).
 - Starting real-time HR/SpO2/BP from the phone (the app has no such command).
-- Microphone/audio; the JieLi service suggests a separate audio path.
-- OTA/firmware. Commands `200/201/202` exist but are not reversed. Do not send
-  them.
+- Touch coordinates, BLE microphone audio or a display stream. The unknown
+  `cc353442` service is the only unexamined surface; probe it read-only.
+- A watch-app store or generic app runtime. The vendor "store" is a dial market.
+- Watch-face/contact writes (`200/201/202`) and firmware writes. The app's NJY
+  firmware path uses Realtek DFU; both remain blocked here.
 
 ## Requirements
 
@@ -61,10 +72,14 @@ The FitPro `0xCD` protocol is implemented as a reference for other watches
   without Node.
 - Optional TUI: `python -m pip install -r requirements-tui.txt` (Textual).
   The core package imports without it.
+- Phone console: `npm run build` produces `dist/watchinese`, a single-file
+  zipapp with **zero pip dependencies**. It needs only Termux's `python` and
+  `tmux`; see [docs/12-android-tmux.md](docs/12-android-tmux.md).
 
 Close MActive Pro on the phone and unpair/forget the watch in the PC's
 Bluetooth settings before connecting. A BLE device normally accepts one central
-at a time.
+at a time, but one PC adapter can hold several watch links; see
+[`docs/13-multi-watch.md`](docs/13-multi-watch.md).
 
 ## Install
 
@@ -82,10 +97,25 @@ python scripts/watchinese.py --help
 python scripts/watchinese.py scan --json
 python scripts/watchinese.py info --name AR415
 python scripts/watchinese.py replay tests/data/connect.jsonl --json
+python scripts/watchinese.py bridge --replay tests/data/connect.jsonl --json
+python scripts/watchinese.py update-check --dfu-version NJ-F3W-2.0.2 --yes
+python scripts/watchinese.py group --seconds 30 --notify "hello"
 
 # Optional Textual console (shell + dashboard/help; no watch needed)
 python -m pip install -r requirements-tui.txt
 python scripts/watchinese.py tui --simulate tests/data/connect.jsonl
+python scripts/watchinese.py tui --many          # multi-watch scan mode
+
+# Zero-dependency console in any terminal; no pip packages
+python scripts/watchinese.py tui --lite --simulate tests/data/connect.jsonl
+
+# Android (Termux + tmux): build one file, copy it, run it
+npm run build                 # -> dist/watchinese + dist/connect.jsonl
+# phone: pkg install python tmux; chmod +x watchinese
+#        tmux new -s watch ./watchinese tui --lite --simulate connect.jsonl
+# real watch from the phone: PC keeps BLE, phone talks to it over TCP
+python scripts/watchinese.py bridge --listen 0.0.0.0:8765 --token secret --allow-find --poll 30
+# phone: ./watchinese tui --lite --bridge <PC-IP>:8765 --bridge-token secret
 
 # Auto-connect, handshake, notification, full packet log
 npm run connect
@@ -146,6 +176,10 @@ captures/gatt_*.json/.md         GATT dumps from step1_identify
 | - | `python scripts/watchinese.py replay FILE` | Replay a JSONL capture offline (`--json`) |
 | `npm run watchinese:tui` | `python scripts/watchinese.py tui` | Textual console (optional dependency) |
 | `npm run watchinese:simulate` | `... tui --simulate tests/data/connect.jsonl` | Console with no watch |
+| `npm run watchinese:lite` | `... tui --lite` | Stdlib-only ASCII console (no Textual) |
+| `npm run watchinese:lite:simulate` | `... tui --lite --simulate tests/data/connect.jsonl` | Lite console with a capture |
+| `npm run watchinese:group` | `... group --seconds 60` | Scan/connect multiple watches and broadcast |
+| `npm run build` / `build:phone` | `python tools/build_phone.py` | Single-file zero-dependency phone build (`dist/watchinese`) |
 | - | `... notify --body "Hi" [--type sms]` | Send one cmd-11 notification (no find) |
 | - | `... health [--hr/--spo2/--bp] [--ecg 30]` | Day histories or ECG stream |
 | - | `... activity [--steps/--sleep/--sport/--workouts] [--csv]` | Activity history |
@@ -155,6 +189,9 @@ captures/gatt_*.json/.md         GATT dumps from step1_identify
 | - | `... inspect --seconds 10` | Listen and dump raw frames |
 | - | `... store prune --days 30` | Delete old rows from `watchinese.db` |
 | - | `... capabilities [--fetch --yes]` | Local command registry; opt-in vendor lookup |
+| - | `... bridge [--listen HOST:PORT] [--rules FILE]` | PC event stream, hooks and loopback controls |
+| - | `... update-check [--address ...] [--yes]` | Read-only vendor firmware metadata; no download |
+| - | `python tools/probe_unknown_service.py` | Read-only probe of unidentified GATT services |
 | `npm run connect` | `python scripts/connect_test.py` | Auto-connect + handshake + notification + log |
 | `npm run connect:hold` | `... --seconds 300` | Hold the link for 5 minutes |
 | `npm run connect:interactive` | `... --interactive` | Single-key command session |
@@ -193,9 +230,12 @@ Watchinese/
 │   ├── session.py         state machine, write queue, reconnect
 │   ├── store.py           SQLite store, migrations, export, prune
 │   ├── simulator.py       JSONL replay transport + fixed clock
+│   ├── bridge.py          PC event stream, hook rules, loopback controls
+│   ├── cloud.py           read-only vendor firmware metadata query
+│   ├── probe.py           unknown-service filter for the GATT probe
 │   ├── migrations/        ordered NNN_*.sql schema files
 │   ├── config.py          watchinese.toml loader + safe defaults
-│   ├── tui/               optional Textual app, widgets and themes
+│   ├── tui/               optional Textual app; lite.py is stdlib-only
 │   ├── fitpro.py          FitPro 0xCD codec (reference)
 │   ├── client.py          FitPro BLE client
 │   ├── scanner.py         scan + GATT dump
@@ -209,7 +249,9 @@ Watchinese/
 ├── tools/
 │   ├── decode_hex.py      FitPro/NJY frame decoder
 │   ├── probe_gatt.py      read-only GATT inspection
+│   ├── probe_unknown_service.py  read-only unknown-service probe
 │   ├── raw_exchange.py    one-shot hex write + notify capture
+│   ├── build_phone.py     single-file zero-dependency phone build
 │   └── check_repo.py      repo gates (npm run check)
 ├── skills/watchinese/     repo skill (rules for every agent run)
 ├── docs/                  protocol notes, guides, maintenance log
@@ -258,6 +300,9 @@ decoding notes: [`docs/06-njy-protocol.md`](docs/06-njy-protocol.md).
 - [Developing on Watchinese](docs/08-developing.md)
 - [Capability map](docs/09-capabilities.md)
 - [Console architecture: session, store, simulator](docs/10-console.md)
+- [Interfaces, hooks and the PC bridge](docs/11-interface-hooks-and-pc-bridge.md)
+- [Running the console on Android (Termux + tmux)](docs/12-android-tmux.md)
+- [Multi-watch mode](docs/13-multi-watch.md)
 
 ## Development rules (repo skill)
 
@@ -278,9 +323,11 @@ Run the gate with `npm run check`.
 ## Safety
 
 The scripts only use normal app commands. They never write firmware.
-Commands `200`, `201`, and `202` are the OTA path and are intentionally not
-implemented. Do not send them until the format is fully reversed and a
-recovery path exists. Firmware risk is documented in
+Commands `200`, `201`, and `202` are the watch-face/contact transfer path and
+are intentionally not implemented. Do not send them until the format is fully
+reversed and a recovery path exists. `update-check` posts firmware metadata to
+the vendor host but downloads and writes nothing; firmware install on this
+branch uses Realtek DFU and remains blocked. Firmware risk is documented in
 [`docs/05-roadmap-and-risks.md`](docs/05-roadmap-and-risks.md).
 
 ## Contributing

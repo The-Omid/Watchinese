@@ -62,10 +62,10 @@ class Store:
             "(version INTEGER NOT NULL, applied_ts REAL NOT NULL)")
         row = db.execute("SELECT MAX(version) FROM schema_version").fetchone()
         current = row[0] or 0
-        for version, path in _migration_files():
+        for version, name in _migration_files():
             if version <= current:
                 continue
-            db.executescript(path.read_text(encoding="utf-8"))
+            db.executescript(_read_migration(name))
             db.execute("INSERT INTO schema_version(version, applied_ts) VALUES (?, ?)",
                        (version, self.clock()))
             db.commit()
@@ -223,13 +223,29 @@ class Store:
         return deleted
 
 
-def _migration_files() -> list[tuple[int, Path]]:
+def _migration_files() -> list[tuple[int, str]]:
+    """Migration names from disk, or from the package when running as a zipapp."""
+    if MIGRATIONS_DIR.is_dir():
+        names = [path.name for path in sorted(MIGRATIONS_DIR.glob("*.sql"))]
+    else:
+        from importlib.resources import files
+        root = files("arrowwatch") / "migrations"
+        names = sorted(entry.name for entry in root.iterdir()
+                       if entry.name.endswith(".sql"))
     out = []
-    for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
-        prefix = path.name.split("_", 1)[0]
+    for name in names:
+        prefix = name.split("_", 1)[0]
         if prefix.isdigit():
-            out.append((int(prefix), path))
+            out.append((int(prefix), name))
     return out
+
+
+def _read_migration(name: str) -> str:
+    path = MIGRATIONS_DIR / name
+    if path.is_file():
+        return path.read_text(encoding="utf-8")
+    from importlib.resources import files
+    return (files("arrowwatch") / "migrations" / name).read_text(encoding="utf-8")
 
 
 def _columns(table: str) -> list[str]:

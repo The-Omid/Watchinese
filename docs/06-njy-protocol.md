@@ -284,6 +284,50 @@ python scripts/step4_njy.py --address ... --ecg-seconds 30
 
 Status codes come from `ReceiveDataImpl` case 120.
 
+## 8a. Firmware update is not an NJY frame path (static, not implemented)
+
+This is a correction to the earlier "OTA is cmd 200/201/202" shorthand. For
+the NJY branch the app does not hand a firmware image to those commands:
+
+- `UserInfoModel.getDFUVersion` posts `{dfuVersion, hardwareInfo}` with
+  `cmdID 5305` to `http://api.microwear.com/api/` and stores the reply as
+  `ApkResultVo {url, updateFlag, appVersion, configDial}`.
+- `DevicePresenter.getDFUInfo` treats `updateFlag >= 0` as an update.
+- `DlgInstallFota.onDownloadSuccess` branches on `isNJYWatch()` and calls
+  `RuiYuSdkManage.dfuUpdate(path)`. `RuiYuSdkManage` is a Realtek DFU wrapper
+  (`RtkDfu`, `GattDfuAdapter`, `DfuConfig`), not `CmdMergeImpl`.
+- `FirmWareUpdateActivity` downloads the server `url`; the image is then passed
+  to the DFU SDK.
+
+`cmd 200/201/202` remain the watch-face/contact transfer (see §8b). Neither
+path is implemented or sent by this repository. `watchinese update-check` only
+reports the server metadata; it does not download an image.
+
+## 8b. Dial/contact transfer container (blocked)
+
+From `CmdMergeImpl.startSendDial` / `sendDialData` / `endSendDialData` and
+`PushRyDataHelper`:
+
+```
+200  start: [type, totalLen LE32, chunkCount LE16]   type 1 = dial, 2 = contacts
+201  chunk: [id LE16, 220 bytes]                     full payload 222 bytes
+202  end:   [type]                                   the watch echoes the type
+```
+
+The 200 payload's checksum is `sum(payload) & 0xFF`. The file itself is the
+vendor `.bin` container; its image header, RGB565 byte order and circle layout
+are not reversed here. `200/201/202` are hard-blocked in
+`arrowwatch/safety.py`; do not parse this as permission to send them.
+
+## 8c. PC bridge events (toolkit, not firmware)
+
+`arrowwatch/bridge.py` exports only confirmed incoming commands: `100` camera,
+`106` find-phone, `111` call control, `92/93/94/120` health pushes, `105` live
+snapshot, `72` battery, `60/62/63` device text, `121` function flags, `102`
+config, `90` alarms and `108/109` acknowledgements. The bridge can send only
+`cmd 11` notifications and opt-in `cmd 0` find-watch; both pass
+`safety.assert_safe_command`. See `docs/11` for the control socket and hooks.
+
 ## 9. What is still unknown
 
 - Whether commands 92/93/94 can be triggered from the phone; no builder exists
@@ -291,16 +335,25 @@ Status codes come from `ReceiveDataImpl` case 120.
 - The purpose of `cc353442-be58-4ea2-876e-11d8d6976366` / `c551c36a-...`.
   It is not in FitPro, MActive Pro, Wear Pro, RDfit, WearFit Pro, FereFit or
   MActive. It may be a secondary subsystem or a different app generation.
-- OTA on this watch: cmd 200/201/202 exist, but the app's OTA path and image
-  format have not been reversed. Do not experiment with OTA commands yet.
+- OTA on this watch: the NJY branch uses Realtek DFU (§8a), not the NJY frame
+  path. The image format and failure modes have not been reversed. Do not
+  experiment with firmware writes.
+- The dial `.bin` container's image header, pixel order and layout (§8b).
+- Whether `cc353442-be58-4ea2-876e-11d8d6976366` / `c551c36a-...` carries a
+  touch, audio or debug stream. No Arrow APK references it; probe it read-only.
+- Whether the watch exposes classic-BT HFP/HSP profiles for PC audio. BLE
+  carries call events, not audio.
 - Exact sleep/sport payload layouts. Confirmed commands exist; decoders are
   next.
 
 ## 10. Safety
 
 Reads, time sync, phone type and notifications are normal app operations.
-Do not send cmd 121, 200, 201 or 202 until their semantics are confirmed; 200+
-is the OTA path and can change firmware.
+Cmd 121 is a read-only function query; its 56-byte reply is only partly mapped,
+so unknown fields stay unverified. Do not send cmd 200, 201 or 202: they are
+the watch-face/contact transfer and can change the watch's resources.
+`watchinese update-check` posts firmware metadata to the vendor host but
+downloads and writes nothing; flashing remains blocked.
 
 ## 11. Builders and decoder offsets (toolkit, Phase 1)
 

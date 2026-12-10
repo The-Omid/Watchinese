@@ -127,6 +127,13 @@ Screen {
 #body {
     padding: 1 2;
 }
+#help-scroll {
+    height: 1fr;
+    padding: 0 2;
+}
+#help-body {
+    width: 1fr;
+}
 .panel {
     padding: 1 2;
     margin: 0 1 1 0;

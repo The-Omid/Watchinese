@@ -1,8 +1,8 @@
 # Console architecture: session, store, simulator
 
-Date: 2026-12-10. Companion to `prompt.md` Phase 2. The core is standard
-library + `bleak`; Textual is not imported anywhere in `arrowwatch/` except the
-future `arrowwatch/tui/` package.
+Date: 2026-12-10. Companion to the console design notes. The core is standard
+library + `bleak`; Textual is imported only by the optional
+`arrowwatch/tui/` package, never by the core.
 
 ## Layers
 
@@ -129,17 +129,25 @@ find-watch path.
   replaying). It is text plus a glyph, never color alone.
 - Dashboard: identity, link/guard, last health values, quick actions; the
   connection dot breathes and the heart glyph pulses unless animation is off.
-- Help (`?`) lists keys, the OTA gate and evidence links. Blocked (`x`)
-  explains `200/201/202` and the read-only alternatives.
+- Help (`?`) is a scrollable full reference: every global key, every screen's
+  fields/buttons, startup flags, headless commands, the OTA gate, limits and
+  evidence links. The arrow keys / PgUp / PgDn scroll it; `Esc` or `q` closes
+  it. The bottom keybar is context-aware and shows the keys that work on the
+  current screen. `i` refreshes device info (battery 72, firmware 62, product
+  60, config 102) without leaving the dashboard. Blocked (`x`) explains
+  `200/201/202` and the read-only alternatives.
+- Multi-watch (`m`, or `tui --many`): one `Session` per watch, an open-ended
+  scan that auto-adds matching AR415/NJY advertisements, `w` to switch the
+  selected watch, broadcast writes and per-watch read results. See
+  [`13-multi-watch.md`](13-multi-watch.md).
 - Themes: `watchinese-neon` (default), `watchinese-dark`,
   `watchinese-light`, `mono`; aliases `neon`, `dark`, `light`. Each theme is a
   class-scoped CSS block, so switching does not depend on the Textual theme
   registry.
 - `--no-animation`, `--plain`, `NO_COLOR` and `TERM=dumb` disable timers and
   use ASCII glyphs. The layout targets 80x24 and reflows at 120x40.
-- `Ctrl+P` opens Textual's command palette. Unimplemented screens (health,
-  activity, settings, cards, inspector, replay) say which milestone adds them
-  rather than showing an empty or fake screen.
+- `Ctrl+P` opens Textual's command palette. Every screen named in the help is
+  implemented; nothing renders an empty placeholder.
 
 The Phase 3 tests (`tests/test_tui.py`) run headless with `App.run_test()`
 when Textual is installed and skip cleanly when it is not.
@@ -205,6 +213,9 @@ python scripts/watchinese.py inspect --seconds 10 --filter 0x3e
 python scripts/watchinese.py store prune --days 30
 python scripts/watchinese.py capabilities
 python scripts/watchinese.py capabilities --fetch --yes
+python scripts/watchinese.py bridge --replay tests/data/connect.jsonl --json
+python scripts/watchinese.py bridge --listen 127.0.0.1:8765 --rules hooks.json
+python scripts/watchinese.py update-check --address 24:06:11:50:01:A7 --yes
 ```
 
 `settings --set` keys: `time`, `units`, `time_format`, `temp`, `language`,
@@ -212,10 +223,22 @@ python scripts/watchinese.py capabilities --fetch --yes
 `unbind`, `alarm`. Alarm writes read the current four slots first and update
 only the named index; if the read fails the write is refused.
 
-`capabilities --fetch` is the only network path. It requires `--yes` (or an
-interactive confirmation), posts firmware + hardware info to the vendor host,
-never includes the watch address, caches the raw reply under `captures/`, and
-labels the result as unverified server data.
+`capabilities --fetch` and `update-check` are the only built-in network paths.
+Both require `--yes` (or an interactive confirmation), never include the watch
+address, cache the raw reply under `captures/`, and label the result as
+unverified server data. `update-check` reports whether the vendor advertises a
+firmware update; it does not download an image or send anything to the watch.
+A bridge `webhook` hook is also a network call, but only when the user's rule
+file enables it.
+
+## PC bridge
+
+`watchinese bridge` normalises confirmed watch events into JSON lines, applies
+JSON hook rules (`log`, `notify`, `webhook`, `exec`), and can serve a loopback
+JSON-lines control socket. The socket accepts `ping`, `status`, `notify` and
+`find` (only with `--allow-find`); `exec` is refused unless `--allow-exec`.
+`--replay FILE` runs the same path offline. Full event/rule reference:
+[`docs/11-interface-hooks-and-pc-bridge.md`](11-interface-hooks-and-pc-bridge.md).
 
 ## Phase 7 hardware checklist (unchecked - no watch attached)
 
@@ -242,5 +265,40 @@ hardware result.
   until a watch is attached.
 - The screens use Textual's stable `Static`/`Input`/`Button`/`Select` widgets;
   there is no mouse-only interaction and every state also has a text label.
-- Textual is optional. Without it, `watchinese tui` prints the install command;
-  `scan`, `info`, `replay` and the whole core still work.
+- Textual is optional. Without it, `watchinese tui` falls back to the lite
+  console in an interactive terminal; `watchinese tui --lite` selects it
+  explicitly. `scan`, `info`, `replay` and the whole core still work.
+
+## Lite console (zero dependencies)
+
+`arrowwatch/tui/lite.py` is a second front end for terminals where installing
+Textual is undesirable: Termux on Android, recovery shells, locked-down
+machines. It imports only the standard library and renders plain ASCII.
+
+```
+arrowwatch/tui/lite.py     LiteApp (state, keys, render) + terminal loop
+arrowwatch/tui/text.py     width-aware clip/pad/short/bars (shared)
+tools/build_phone.py       zipapp builder -> dist/watchinese
+```
+
+Design points:
+
+- `LiteApp.on_event` reduces the same `EventBus` events as the Textual app, so
+  the simulator, session and decoders are shared; only rendering differs.
+- `LiteApp.render(width, height)` returns exactly `height` lines of `width`
+  display columns. Tests drive it (and `handle_key`) without a terminal and
+  cover 40x14 and 20x8 layouts, including CJK-width clipping.
+- `run_lite` owns the terminal: the alternative screen buffer, `termios`
+  cbreak on POSIX, `msvcrt` plus VT mode on Windows, arrow/escape decoding,
+  and a 1 s clock tick.
+- A daemon asyncio loop thread runs session work; the bus callbacks mutate the
+  app state, and the render loop drains keys every 200 ms.
+- Writes still go through `Session.write_frame` and
+  `safety.assert_safe_command`; notifications preview the exact frame and say
+  `NOT SENT (no link)` when there is no READY session.
+- The zipapp contains no Textual and no bleak, so `python dist/watchinese`
+  works from Termux's `python` package alone. SQLite migrations are read from
+  the package through `importlib.resources` when the checkout is not on disk.
+- Termux has no BLE API: the phone build is for replay, simulation, frame
+  inspection and the (offline) command preview. Live reads stay on the PC; see
+  [`docs/12-android-tmux.md`](12-android-tmux.md).
